@@ -1,0 +1,52 @@
+{
+  "name": "FitFlow AI 智能教練 (iPhone 17 專屬版)",
+  "short_name": "FitFlow AI",
+  "description": "專為 iPhone 17 打造的長期體能訓練、30+ 生物力學動作圖庫、三餐營養與迭代回饋紀錄 App",
+  "lang": "zh-Hant-TW",
+  "start_url": "./index.html?source=pwa",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0c1214",
+  "theme_color": "#0c1214",
+  "categories": ["health", "fitness", "lifestyle"],
+  "icons": [
+    {
+      "src": "./icons/icon-180.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "開始今日訓練",
+      "short_name": "今日課表",
+      "url": "./index.html?tab=workout",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "快速記錄使用回饋",
+      "short_name": "記錄回饋",
+      "url": "./index.html?action=feedback",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "登記三餐營養",
+      "short_name": "三餐營養",
+      "url": "./index.html?tab=nutrition",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}
