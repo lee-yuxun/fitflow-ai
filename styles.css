@@ -894,13 +894,24 @@ input[type="range"] {
 
 .chart-box {
   position: relative;
-  height: 200px;
+  height: 205px;
   width: 100%;
 }
 .chart-box canvas {
   width: 100%;
   height: 100%;
   display: block;
+}
+
+.exercise-demo-stage {
+  display: grid;
+  place-items: center;
+  min-height: 215px;
+}
+
+#modal-speed-btn {
+  min-inline-size: 5.75rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .divider-line {

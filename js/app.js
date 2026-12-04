@@ -1,5 +1,7 @@
 /* ============================================================
-   FitFlow AI — iPhone 17 長期記錄與迭代回饋核心引擎 (app.js)
+   FitFlow AI — iPhone 17 長期記錄與迭代回饋核心引擎 (v1.2.0)
+   整合本機升級版：逆向運動學(IK)器材力線引擎、課表進行鎖定(Session Lock)、
+   Mifflin-St Jeor 活動量代謝模型、跨日餐食日曆、模擬預覽分離與雙向備份相容。
    ============================================================ */
 
 (function () {
@@ -7,55 +9,83 @@
 
   const DATA = window.FITFLOW_DATA;
   const STORAGE_KEY = 'fitflow_iphone17_state_v1';
+  const LEGACY_V2_KEY = 'fitflow.state.v2';
   const IDB_NAME = 'FitFlowIPhone17DB';
   const IDB_STORE = 'kv';
+  const BARBELL_SET = new Set(DATA.BARBELL_LIFTS || []);
 
-  function getTodayStr() {
-    const d = new Date();
+  const clamp = (val, min, max) => Math.max(min, Math.min(max, Number(val)));
+
+  function getTodayStr(date) {
+    const d = date || new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }
 
-  function createDefaultState() {
+  function isValidDateStr(val) {
+    return typeof val === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(val) &&
+      getTodayStr(new Date(`${val}T12:00:00`)) === val;
+  }
+
+  function escapeHtml(str) {
+    return String(str ?? '').replace(/[&<>"']/g, (ch) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[ch]);
+  }
+
+  function createDefaultMeals() {
     return {
-      schemaVersion: 2,
-      lastActiveDate: getTodayStr(),
+      breakfast: { kcal: 0, protein: 0 },
+      lunch: { kcal: 0, protein: 0 },
+      dinner: { kcal: 0, protein: 0 },
+      peri: { kcal: 0, protein: 0 }
+    };
+  }
+
+  function createDefaultState() {
+    const today = getTodayStr();
+    return {
+      schemaVersion: 3,
+      lastActiveDate: today,
       activeTab: 'workout',
-      telemetrySubTab: 'readiness', // 'readiness' | 'feedback'
-      historyChartMode: 'volume',   // 'volume' | 'weight'
+      telemetrySubTab: 'readiness',
+      historyChartMode: 'volume',
       desktopFrame: true,
       goal: 'hypertrophy',
       oneRM: { squat: 120, bench: 90, deadlift: 145, ohp: 60, bodyweight: 72 },
       telemetry: { bodyBattery: 84, hrv: 72, sleepHours: 7.6, rhr: 53, doms: 3, autoRegulate: true },
+      telemetryDate: null,
+      telemetryHistory: {},
       nutrition: {
         sex: 'male',
         age: 29,
         height: 175,
         weight: 72,
+        activity: 1.4,
         waterMl: 0,
         dietMode: 'fatloss',
-        meals: {
-          breakfast: { kcal: 0, protein: 0 },
-          lunch: { kcal: 0, protein: 0 },
-          dinner: { kcal: 0, protein: 0 },
-          peri: { kcal: 0, protein: 0 }
-        }
+        meals: createDefaultMeals()
       },
+      mealDate: today,
+      mealHistory: {},
       periodization: { totalWeeks: 12, currentWeek: 5 },
-      customExercises: null,     // Today's custom workout exercise ID list
-      userExercises: [],         // User-created custom exercises added to library
-      exerciseMemos: {},         // { [exId]: "椅墊高度3、握距..." }
-      todayExFeel: {},           // { [exId]: 'smooth'|'pump'|'heavy'|'joint' }
+      session: null,
+      customExercises: null,
+      userExercises: [],
+      exerciseMemos: {},
+      todayExFeel: {},
       warmupDone: [],
       setLogs: {},
-      history: [],               // Saved workout sessions
-      nutritionHistory: [],      // Saved daily weight & kcal/protein logs
-      feedbackLogs: []           // User feedback & feature backlog for iterative updates
+      history: [],
+      nutritionHistory: [],
+      feedbackLogs: []
     };
   }
 
   let appState = createDefaultState();
 
   // Transient UI state
+  let simulatedTelemetry = null;
+  let selectedMealDate = null;
   let libCategory = '全部';
   let libFilterMemoOnly = false;
   let pickerTargetIndex = null;
@@ -75,13 +105,11 @@
   // Screen Wake Lock
   let wakeLockSentinel = null;
 
-  // Pending workout summary draft
+  // Post-workout feedback draft
   let pendingBreakthroughs = [];
   let selectedJointTags = ['無不適'];
   let sessionRating = 5;
-
-  // Feedback filter
-  let feedbackFilter = 'open'; // 'all' | 'open' | 'resolved'
+  let feedbackFilter = 'open';
 
   /* ============================================================
      1. DUAL-LAYER PERSISTENT STORAGE (IndexedDB + localStorage)
@@ -136,18 +164,34 @@
     return out;
   }
 
+  function hydrateLoadedObject(loaded) {
+    const base = createDefaultState();
+    const merged = mergeState(base, loaded);
+    if (loaded.setLogs && typeof loaded.setLogs === 'object') merged.setLogs = loaded.setLogs;
+    if (loaded.exerciseMemos && typeof loaded.exerciseMemos === 'object') merged.exerciseMemos = loaded.exerciseMemos;
+    if (loaded.todayExFeel && typeof loaded.todayExFeel === 'object') merged.todayExFeel = loaded.todayExFeel;
+    if (loaded.mealHistory && typeof loaded.mealHistory === 'object') merged.mealHistory = loaded.mealHistory;
+    if (loaded.telemetryHistory && typeof loaded.telemetryHistory === 'object') merged.telemetryHistory = loaded.telemetryHistory;
+    if (loaded.session && isValidDateStr(loaded.session.date)) merged.session = loaded.session;
+    if (![1.2, 1.4, 1.6, 1.8].includes(Number(merged.nutrition.activity))) {
+      merged.nutrition.activity = 1.4;
+    } else {
+      merged.nutrition.activity = Number(merged.nutrition.activity);
+    }
+    if (!isValidDateStr(merged.mealDate)) merged.mealDate = getTodayStr();
+    return merged;
+  }
+
   async function persistState() {
     appState.lastUpdatedAt = new Date().toISOString();
+    const serialized = JSON.stringify(appState);
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
-    } catch (e) {
-      // Ignore quota issue if IDB succeeds
-    }
+      localStorage.setItem(STORAGE_KEY, serialized);
+      localStorage.setItem(LEGACY_V2_KEY, serialized);
+    } catch (e) {}
     try {
       await idbSet(STORAGE_KEY, appState);
-    } catch (e) {
-      // Fallback handled by localStorage
-    }
+    } catch (e) {}
     updateFeedbackBadgeDot();
   }
 
@@ -155,23 +199,20 @@
     let loaded = null;
     try {
       loaded = await idbGet(STORAGE_KEY);
-    } catch (e) {
-      // Fallback to localStorage
-    }
+    } catch (e) {}
     if (!loaded) {
       try {
-        const raw = localStorage.getItem(STORAGE_KEY);
+        const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_V2_KEY);
         if (raw) loaded = JSON.parse(raw);
       } catch (e) {
         loaded = null;
       }
     }
     if (loaded && typeof loaded === 'object') {
-      appState = mergeState(createDefaultState(), loaded);
-      // Preserve explicit dynamic maps like setLogs & exerciseMemos
-      if (loaded.setLogs) appState.setLogs = loaded.setLogs;
-      if (loaded.exerciseMemos) appState.exerciseMemos = loaded.exerciseMemos;
-      if (loaded.todayExFeel) appState.todayExFeel = loaded.todayExFeel;
+      appState = hydrateLoadedObject(loaded);
+      if (!appState.session && (appState.warmupDone.length || Object.keys(appState.setLogs).some(hasCompletedWork))) {
+        lockWorkout();
+      }
     }
 
     if (navigator.storage && typeof navigator.storage.persist === 'function') {
@@ -181,61 +222,46 @@
         if (storageEl) {
           storageEl.textContent = granted ? 'iOS 永久儲存已鎖定' : '本機雙層儲存啟用';
         }
-      } catch (e) {
-        // Ignore
-      }
+      } catch (e) {}
     }
+  }
+
+  function syncMealDates() {
+    const today = getTodayStr();
+    if (appState.mealDate === today) return;
+    if (appState.mealDate && Object.values(appState.nutrition.meals || {}).some((m) => m && (m.kcal || m.protein))) {
+      appState.mealHistory[appState.mealDate] = JSON.parse(JSON.stringify(appState.nutrition.meals));
+    }
+    appState.mealDate = today;
+    appState.nutrition.meals = appState.mealHistory[today]
+      ? JSON.parse(JSON.stringify(appState.mealHistory[today]))
+      : createDefaultMeals();
+    delete appState.mealHistory[today];
   }
 
   function checkDailyRollover() {
     const today = getTodayStr();
+    syncMealDates();
     if (appState.lastActiveDate && appState.lastActiveDate !== today) {
-      const prevDate = appState.lastActiveDate;
-      // Auto-archive yesterday's nutrition if meals were logged and not yet saved
-      const m = appState.nutrition.meals;
-      const sumKcal = (m.breakfast.kcal || 0) + (m.lunch.kcal || 0) + (m.dinner.kcal || 0) + (m.peri.kcal || 0);
-      const sumPro = (m.breakfast.protein || 0) + (m.lunch.protein || 0) + (m.dinner.protein || 0) + (m.peri.protein || 0);
-      const alreadyLogged = appState.nutritionHistory.some((nh) => nh.date === prevDate);
-      if (sumKcal > 0 && !alreadyLogged) {
-        appState.nutritionHistory.push({
-          date: prevDate,
-          weight: appState.nutrition.weight,
-          kcal: sumKcal,
-          protein: sumPro,
-          waterMl: appState.nutrition.waterMl || 0
-        });
-      }
-
-      // Reset daily checkboxes while keeping weights/reps ready for progressive overload
-      appState.warmupDone = [];
-      appState.todayExFeel = {};
-      Object.keys(appState.setLogs).forEach((exId) => {
-        const l = appState.setLogs[exId];
-        if (l && Array.isArray(l.ramp)) l.ramp.forEach((r) => { r.done = false; });
-        if (l && Array.isArray(l.work)) l.work.forEach((w) => { w.done = false; });
-      });
+      appState.waterMl = 0;
       appState.nutrition.waterMl = 0;
-      appState.nutrition.meals = {
-        breakfast: { kcal: 0, protein: 0 },
-        lunch: { kcal: 0, protein: 0 },
-        dinner: { kcal: 0, protein: 0 },
-        peri: { kcal: 0, protein: 0 }
-      };
       appState.lastActiveDate = today;
       persistState();
     }
   }
 
   /* ============================================================
-     2. COMBINED EXERCISE CATALOG (Built-in 30 + User Custom)
+     2. COMBINED EXERCISE CATALOG & BIOMECHANICAL IK RENDERER
      ============================================================ */
   function getAllExercises() {
     const customList = (appState.userExercises || []).map((u) => {
-      const tpl = DATA.CATEGORY_POSE_TEMPLATES[u.cat] || DATA.CATEGORY_POSE_TEMPLATES['下肢腿臀'];
+      const tplId = DATA.CATEGORY_TEMPLATE_MAP[u.cat] || 'back_squat';
+      const tplEx = DATA.EXERCISES.find((e) => e.id === tplId) || DATA.EXERCISES[0];
       return Object.assign({}, u, {
         isCustom: true,
-        poseStart: u.poseStart || tpl.poseStart,
-        poseEnd: u.poseEnd || tpl.poseEnd
+        modelRefId: tplEx.id,
+        poseStart: u.poseStart || tplEx.poseStart,
+        poseEnd: u.poseEnd || tplEx.poseEnd
       });
     });
     return DATA.EXERCISES.concat(customList);
@@ -243,6 +269,170 @@
 
   function findExercise(exId) {
     return getAllExercises().find((e) => e.id === exId);
+  }
+
+  function getModelDetail(ex) {
+    return DATA.MODEL_DETAILS[ex.id] || DATA.MODEL_DETAILS[ex.modelRefId] || DATA.MODEL_DETAILS.back_squat;
+  }
+
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const pointAt = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t)];
+  const distance = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+
+  function movementLabels(ex) {
+    const model = getModelDetail(ex);
+    return model.phase || (model.lowering ? ['控制下放', '發力回到起點'] : ['向終點移動', '控制回到起點']);
+  }
+
+  function solveLimb(root, tip, guide, firstLength, secondLength) {
+    const raw = distance(root, tip);
+    const span = clamp(raw, Math.abs(firstLength - secondLength) + 0.01, firstLength + secondLength - 0.01);
+    const x = raw ? (tip[0] - root[0]) / raw : 1;
+    const y = raw ? (tip[1] - root[1]) / raw : 0;
+    const along = (firstLength ** 2 - secondLength ** 2 + span ** 2) / (2 * span);
+    const side = (guide[1] - root[1]) * x - (guide[0] - root[0]) * y < 0 ? -1 : 1;
+    const bend = Math.sqrt(Math.max(0, firstLength ** 2 - along ** 2)) * side;
+    return [
+      [root[0] + x * along - y * bend, root[1] + y * along + x * bend],
+      [root[0] + x * span, root[1] + y * span]
+    ];
+  }
+
+  function limbLengths(a, b, root, mid, tip) {
+    const first = (distance(a[root], a[mid]) + distance(b[root], b[mid])) / 2;
+    const second = (distance(a[mid], a[tip]) + distance(b[mid], b[tip])) / 2;
+    const reach = Math.max(distance(a[root], a[tip]), distance(b[root], b[tip]));
+    const scale = Math.max(1, (reach + 0.1) / (first + second));
+    return [first * scale, second * scale];
+  }
+
+  function buildModelPose(exercise, t) {
+    const a = exercise.poseStart;
+    const b = exercise.poseEnd;
+    const model = getModelDetail(exercise);
+    const pose = Object.fromEntries(
+      ['head', 'sh', 'el', 'wr', 'hip', 'knee', 'ank'].map((key) => [key, pointAt(a[key], b[key], t)])
+    );
+    if (model.fixedGrip) pose.wr = a.wr.slice();
+
+    const arm = limbLengths(a, b, 'sh', 'el', 'wr');
+    const leg = model.leg || limbLengths(a, b, 'hip', 'knee', 'ank');
+
+    if (model.fixedGrip) [pose.el, pose.sh] = solveLimb(pose.wr, pose.sh, pose.el, arm[1], arm[0]);
+    else [pose.el, pose.wr] = solveLimb(pose.sh, pose.wr, pose.el, ...arm);
+
+    if (model.kneeSupport) {
+      pose.knee = a.knee.slice();
+      pose.ank = a.ank.slice();
+      const dx = pose.hip[0] - pose.knee[0];
+      const dy = pose.hip[1] - pose.knee[1];
+      const scale = leg[0] / Math.hypot(dx, dy);
+      pose.hip = [pose.knee[0] + dx * scale, pose.knee[1] + dy * scale];
+    } else if (model.ground && distance(a.ank, b.ank) === 0) {
+      [pose.knee, pose.hip] = solveLimb(pose.ank, pose.hip, pose.knee, leg[1], leg[0]);
+    } else {
+      [pose.knee, pose.ank] = solveLimb(pose.hip, pose.ank, pose.knee, ...leg);
+    }
+
+    pose.head = [
+      pose.sh[0] + lerp(a.head[0] - a.sh[0], b.head[0] - b.sh[0], t),
+      pose.sh[1] + lerp(a.head[1] - a.sh[1], b.head[1] - b.sh[1], t)
+    ];
+
+    if (model.rearFoot) {
+      pose.otherAnkle = model.rearFoot;
+      [pose.otherKnee] = solveLimb(model.rearFoot, pose.hip, [49, 111], leg[1], leg[0]);
+    } else if (model.freeLeg) {
+      const foot = pointAt(model.freeLeg[0], model.freeLeg[1], t);
+      [pose.otherKnee, pose.otherAnkle] = solveLimb(pose.hip, foot, [pose.hip[0] + 22, foot[1] - 1], ...leg);
+    } else if (exercise.id === 'one_arm_pushup' || exercise.modelRefId === 'one_arm_pushup') {
+      pose.otherKnee = [pose.knee[0] - 7, pose.knee[1] + 3];
+      pose.otherAnkle = [pose.ank[0] - 13, pose.ank[1]];
+    }
+    return pose;
+  }
+
+  let svgMarkerSeq = 0;
+  function drawExercise(exercise, t, options = {}) {
+    const model = getModelDetail(exercise);
+    const refId = exercise.modelRefId || exercise.id;
+    const pose = buildModelPose(exercise, t);
+    const [head, shoulder, elbow, hand, hip, knee, ankle] = [pose.head, pose.sh, pose.el, pose.wr, pose.hip, pose.knee, pose.ank];
+    const line = (p1, p2) => `<path d="M${p1.join(' ')}L${p2.join(' ')}"/>`;
+    const path = (points) => `<path d="M${points.map((p) => p.join(' ')).join('L')}"/>`;
+    const dot = (p, r) => `<circle cx="${p[0]}" cy="${p[1]}" r="${r}"/>`;
+    const foot = (p, direction = model.wall ? -1 : 1) => path([[p[0] - 3 * direction, p[1]], p, [p[0] + 8 * direction, p[1]]]);
+    const bench = {
+      bench: [[[44, 83], [102, 83]], [[56, 83], [56, 115]], [[92, 83], [92, 115]]],
+      incline: [[[49, 56], [82, 91], [99, 91]], [[81, 91], [81, 116]]],
+      leg_press: [[[48, 88], [73, 104], [93, 105]], [[61, 101], [61, 117]], [[104, 83], [151, 40]]],
+      pulldown: [[[70, 90], [90, 90]], [[79, 90], [79, 118]], [[91, 88], [103, 88]]],
+      row: [[[42, 86], [112, 86]], [[54, 86], [54, 118]], [[105, 86], [105, 118]]],
+      seated: [[[70, 77], [93, 77]], [[77, 77], [77, 112]], [[69, 46], [69, 77]]]
+    };
+
+    let supports = model.ground ? line([15, model.ground + 2], [145, model.ground + 2]) : '';
+    supports += (bench[model.seat] || []).map(path).join('');
+    if (model.rearFoot) supports += path([[30, 118], [30, 90], [54, 90], [54, 118]]);
+    if (model.wall) supports += line([model.wall, 8], [model.wall, 116]);
+    if (model.fixedGrip === 'hang') supports += path([[44, 12], [44, hand[1]], [116, hand[1]], [116, 12]]);
+    if (model.fixedGrip === 'dips') supports += path([[65, 113], [65, hand[1]], [94, hand[1]], [94, 113]]);
+    if (model.seat === 'roller') supports += dot([61, 103], 7);
+    if (refId === 'one_arm_db_row') supports += path([shoulder, [103, 70], [103, 86]]);
+
+    const kind = exercise.poseStart.eq;
+    let equipment = '';
+    if (model.anchor) {
+      equipment = `<g stroke-dasharray="2.5 2">${line(model.anchor, refId === 'hip_capsule_mob' ? hip : hand)}</g>${dot(model.anchor, 2.4)}`;
+      if (refId !== 'hip_capsule_mob') equipment += dot(hand, 2);
+    } else if (kind === 'barbell') {
+      const grip = model.rack ? [shoulder[0] + model.rack[0], shoulder[1] + model.rack[1]] : hand;
+      equipment = line([grip[0] - 11, grip[1]], [grip[0] + 11, grip[1]]);
+      const plate = refId === 'conv_deadlift' ? 8.5 : 3.6;
+      equipment += dot([grip[0] - 9, grip[1]], plate) + dot([grip[0] + 9, grip[1]], plate);
+    } else if (kind === 'db') {
+      const dumbbell = ([x, y]) => line([x - 5, y], [x + 5, y]) + dot([x - 5, y], 2.3) + dot([x + 5, y], 2.3);
+      equipment = dumbbell(hand);
+      if (model.mirrorArms) equipment += dumbbell([2 * shoulder[0] - hand[0], hand[1]]);
+    } else if (model.seat === 'leg_press') {
+      equipment = line([ankle[0] - 8, ankle[1] - 9], [ankle[0] + 9, ankle[1] + 9]);
+    } else if (refId === 'ab_wheel') {
+      equipment = line(hand, [hand[0], 113]) + dot([hand[0], 113], 6);
+    }
+
+    const shadowArm = model.mirrorArms ? path([shoulder, [2 * shoulder[0] - elbow[0], elbow[1]], [2 * shoulder[0] - hand[0], hand[1]]]) : '';
+    const shadowLeg = pose.otherAnkle ? path([hip, pose.otherKnee, pose.otherAnkle]) + foot(pose.otherAnkle) : '';
+    const highlight = exercise.poseStart.muscle.map((value, index) => lerp(value, exercise.poseEnd.muscle[index], t));
+    const arrow = exercise.poseStart.arrow;
+    const marker = `motion-${++svgMarkerSeq}`;
+    const from = options.reverse ? arrow.slice(2, 4) : arrow.slice(0, 2);
+    const to = options.reverse ? arrow.slice(0, 2) : arrow.slice(2, 4);
+    const direction = `<defs><marker id="${marker}" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="var(--primary)"/></marker></defs>
+      <path d="M${from.join(' ')}L${to.join(' ')}" stroke="var(--primary)" stroke-width="1.3" stroke-dasharray="2 2" marker-end="url(#${marker})"/>`;
+
+    const fault = exercise.poseEnd.fault;
+    const faultMarkup = options.showFault && fault && pose[fault.joint] ? `<g stroke="var(--error)" fill="none" stroke-width="1.8">
+      ${dot(pose[fault.joint], 6)}
+      <path stroke-dasharray="2 2" d="M${pose[fault.joint].join(' ')}l${fault.dx} ${fault.dy}"/>
+      </g><text x="80" y="137" text-anchor="middle" fill="var(--error)" font-size="8" font-weight="600">${escapeHtml(fault.label)}</text>` : '';
+    const label = t === 0 ? '起始姿勢' : t === 1 ? '終點姿勢' : '動作示範';
+
+    return `<svg viewBox="0 0 160 142" width="${options.width || 136}" height="${options.height || 112}"
+      style="max-width:100%" role="img" aria-label="${escapeHtml(exercise.name)}：${label}">
+      <g fill="none" stroke="var(--outline)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${supports}</g>
+      <ellipse cx="${highlight[0]}" cy="${highlight[1]}" rx="${highlight[2]}" ry="${highlight[3]}"
+        fill="var(--cyan-tint)" transform="rotate(${highlight[4]} ${highlight[0]} ${highlight[1]})"/>
+      ${direction}
+      <g fill="none" stroke="var(--on-surface)" stroke-linecap="round" stroke-linejoin="round">
+        <g opacity=".44" stroke-width="3">${shadowLeg}${shadowArm}</g>
+        <path d="M${shoulder.join(' ')}L${hip.join(' ')}" stroke-width="8"/>
+        <g stroke-width="3.4">${path([hip, knee, ankle])}${path([shoulder, elbow, hand])}${line(shoulder, head)}${foot(ankle)}</g>
+        <g fill="var(--surface-container-high)" stroke-width="1.7">${dot(head, 6.2)}</g>
+      </g>
+      <g fill="var(--tertiary)">${[shoulder, hip, knee, elbow].map((p) => dot(p, 1.8)).join('')}</g>
+      <g fill="none" stroke="var(--data-3)" stroke-width="2.2" stroke-linecap="round">${equipment}</g>
+      ${faultMarkup}
+    </svg>`;
   }
 
   function getExerciseLastPerformance(exId) {
@@ -276,7 +466,9 @@
      3. NAVIGATION, DESKTOP PREVIEW & TOAST
      ============================================================ */
   function switchTab(tabId, skipSave) {
+    syncMealDates();
     appState.activeTab = tabId;
+    if (tabId === 'nutrition') renderNutritionTab();
     document.querySelectorAll('.tab-view').forEach((sec) => {
       sec.classList.toggle('active', sec.id === `tab-${tabId}`);
     });
@@ -331,7 +523,7 @@
   }
 
   /* ============================================================
-     4. SCREEN WAKE LOCK (Keep iPhone 17 OLED Awake in Gym)
+     4. SCREEN WAKE LOCK
      ============================================================ */
   async function toggleWakeLock() {
     const btn = document.getElementById('wakelock-btn');
@@ -369,10 +561,13 @@
   }
 
   /* ============================================================
-     5. READINESS SCORE & WEARABLE TELEMETRY
+     5. READINESS SCORE & NON-DESTRUCTIVE TELEMETRY SIMULATION
      ============================================================ */
-  function computeReadiness() {
-    const t = appState.telemetry;
+  function currentTelemetry() {
+    return simulatedTelemetry || appState.telemetry;
+  }
+
+  function computeReadiness(t = currentTelemetry()) {
     const bbScore = (t.bodyBattery / 100) * 35;
     const hrvRatio = Math.min(1.2, Math.max(0.4, t.hrv / 68));
     const hrvScore = (hrvRatio / 1.15) * 28;
@@ -385,21 +580,21 @@
 
   function getRegulationMode(score) {
     if (!appState.telemetry.autoRegulate) {
-      return { mode: 'normal', factor: 1.0, label: '手動 100%', chipClass: 'cyan', title: '手動模式 — 維持原定 100% 課表' };
+      return { mode: 'normal', factor: 1.0, label: '自動調節已關閉 (100%)', chipClass: 'cyan', title: '手動模式 — 維持原定 100% 課表' };
     }
     if (score >= 75) {
       return { mode: 'normal', factor: 1.0, label: '100% 正常執行', chipClass: 'sage', title: '生理準備度極佳 — 執行 100% 課表容量' };
     }
     if (score >= 50) {
-      return { mode: 'deload', factor: 0.8, label: '自動降容量 20%', chipClass: 'amber', title: '中度疲勞警示 — 自動縮減 20% 組數與訓練容量' };
+      return { mode: 'deload', factor: 0.8, label: '減少工作組數', chipClass: 'amber', title: '中度疲勞警示 — 減少工作組數' };
     }
-    return { mode: 'recovery', factor: 0.5, label: '切換活動度修復', chipClass: 'error', title: '高壓疲勞警戒 — 自動切換關節活動度與筋膜修復' };
+    return { mode: 'recovery', factor: 0.5, label: '切換活動度修復', chipClass: 'error', title: '高壓疲勞警戒 — 建議切換為關節活動度與筋膜修復' };
   }
 
   function updateTelemetryDisplays() {
     const score = computeReadiness();
     const reg = getRegulationMode(score);
-    const t = appState.telemetry;
+    const t = currentTelemetry();
 
     const hdrVal = document.getElementById('header-readiness-val');
     if (hdrVal) {
@@ -421,81 +616,105 @@
     setTxt('val-hrv', `${t.hrv} ms`);
     setTxt('val-doms', `${t.doms} / 10`);
 
-    const totalMins = Math.round(t.sleepHours * 60);
-    const deepMins = Math.round(totalMins * (score >= 70 ? 0.23 : 0.14));
-    const remMins = Math.round(totalMins * (score >= 65 ? 0.25 : 0.18));
-    const lightMins = Math.max(0, totalMins - deepMins - remMins);
-    const fmtMin = (m) => `${Math.floor(m / 60)}h ${m % 60}m`;
-    setTxt('stage-deep', fmtMin(deepMins));
-    setTxt('stage-rem', fmtMin(remMins));
-    setTxt('stage-light', fmtMin(lightMins));
+    const minutes = Math.round(t.sleepHours * 60);
+    setTxt('stage-duration', `${Math.floor(minutes / 60)} 小時 ${minutes % 60} 分`);
+    setTxt(
+      'telemetry-source',
+      simulatedTelemetry
+        ? '模擬預覽 · 不列入趨勢'
+        : appState.telemetryDate === getTodayStr()
+          ? '今日手動輸入'
+          : '目前顯示預設值或上次輸入'
+    );
 
     const toggleEl = document.getElementById('auto-reg-toggle');
     const boxEl = document.getElementById('auto-reg-box');
     if (toggleEl && boxEl) {
       toggleEl.classList.toggle('done', !!t.autoRegulate);
+      toggleEl.setAttribute('aria-pressed', String(!!t.autoRegulate));
       boxEl.textContent = t.autoRegulate ? '✓' : '';
     }
 
-    setTxt('reg-status-title', reg.title);
+    const stays = appState.session || (appState.customExercises && reg.mode === 'recovery');
+    setTxt(
+      'reg-status-title',
+      appState.session
+        ? '本次訓練已開始，維持目前課表'
+        : stays
+          ? '準備度偏低，保留自訂動作並調整組數'
+          : reg.title
+    );
     const chip = document.getElementById('reg-status-chip');
     if (chip) {
-      chip.textContent = reg.label;
+      chip.textContent = stays ? '保留目前動作' : reg.label;
       chip.className = `status-chip ${reg.chipClass}`;
     }
-    setTxt('reg-status-desc', `Body Battery ${t.bodyBattery} · HRV ${t.hrv} ms · 睡眠 ${t.sleepHours} hr · RHR ${t.rhr} bpm · 痠痛 ${t.doms}/10`);
+    setTxt('reg-status-desc', `Body Battery ${t.bodyBattery} · HRV ${t.hrv} ms · 睡眠 ${t.sleepHours} hr · RHR ${t.rhr} bpm · DOMS ${t.doms}/10`);
+  }
+
+  function updateTelemetryValue(key, value) {
+    if (value === '' || !Number.isFinite(Number(value))) return;
+    const bounds = { bodyBattery: [5, 100], hrv: [10, 150], sleepHours: [3, 12], rhr: [38, 95], doms: [1, 10] };
+    simulatedTelemetry = null;
+    appState.telemetry[key] = clamp(value, ...bounds[key]);
+    appState.telemetryDate = getTodayStr();
+    appState.telemetryHistory[appState.telemetryDate] = {
+      score: computeReadiness(),
+      hrv: appState.telemetry.hrv
+    };
+    syncControlsFromState(true);
+    updateTelemetryDisplays();
+    renderWorkoutTab();
+    renderTelemetryChart();
+    persistState();
   }
 
   function syncTelemetrySlider(key, val) {
-    const n = Number(val);
-    if (key === 'bb') appState.telemetry.bodyBattery = n;
-    if (key === 'hrv') appState.telemetry.hrv = n;
-    if (key === 'doms') appState.telemetry.doms = n;
-    updateTelemetryDisplays();
-    renderWorkoutTab();
-    renderTelemetryChart();
-    persistState();
+    const map = { bb: 'bodyBattery', hrv: 'hrv', doms: 'doms' };
+    if (map[key]) updateTelemetryValue(map[key], val);
   }
 
   function syncTelemetryNumber(key, val) {
-    const n = Number(val);
-    if (Number.isNaN(n)) return;
-    if (key === 'sleep') appState.telemetry.sleepHours = Math.min(12, Math.max(3, n));
-    if (key === 'rhr') appState.telemetry.rhr = Math.min(95, Math.max(38, n));
-    updateTelemetryDisplays();
-    renderWorkoutTab();
-    renderTelemetryChart();
-    persistState();
+    const map = { sleep: 'sleepHours', rhr: 'rhr' };
+    if (map[key]) updateTelemetryValue(map[key], val);
   }
 
   function toggleAutoRegulate() {
     appState.telemetry.autoRegulate = !appState.telemetry.autoRegulate;
+    if (simulatedTelemetry) simulatedTelemetry.autoRegulate = appState.telemetry.autoRegulate;
     updateTelemetryDisplays();
     renderWorkoutTab();
     persistState();
   }
 
   function applyTelemetryPreset(preset) {
-    if (preset === 'optimal') {
-      Object.assign(appState.telemetry, { bodyBattery: 88, hrv: 76, sleepHours: 7.8, rhr: 52, doms: 2 });
-    } else if (preset === 'fatigued') {
-      Object.assign(appState.telemetry, { bodyBattery: 52, hrv: 50, sleepHours: 6.1, rhr: 61, doms: 6 });
-    } else {
-      Object.assign(appState.telemetry, { bodyBattery: 26, hrv: 34, sleepHours: 4.8, rhr: 68, doms: 8 });
-    }
-    syncControlsFromState();
+    const values = {
+      optimal: { bodyBattery: 88, hrv: 76, sleepHours: 7.8, rhr: 52, doms: 2 },
+      fatigued: { bodyBattery: 52, hrv: 50, sleepHours: 6.1, rhr: 61, doms: 6 },
+      recovery: { bodyBattery: 26, hrv: 34, sleepHours: 4.8, rhr: 68, doms: 8 }
+    };
+    simulatedTelemetry = Object.assign({}, appState.telemetry, values[preset] || values.optimal);
+    syncControlsFromState(true);
     updateTelemetryDisplays();
     renderWorkoutTab();
     renderTelemetryChart();
-    persistState();
-    showToast('已更新今日穿戴裝置生理指標');
+    showToast('已套用模擬預覽（不覆寫真實趨勢紀錄）');
+  }
+
+  function clearTelemetryPreset() {
+    simulatedTelemetry = null;
+    syncControlsFromState(true);
+    updateTelemetryDisplays();
+    renderWorkoutTab();
+    renderTelemetryChart();
+    showToast('已結束模擬，恢復顯示個人設定');
   }
 
   /* ============================================================
-     6. ZERO-CDN RETINA CANVAS CHART ENGINE (100% Offline Ready)
+     6. ZERO-CDN RETINA CANVAS CHART ENGINE
      ============================================================ */
   function drawDualLineChart(canvas, labels, seriesA, seriesB) {
-    if (!canvas) return;
+    if (!canvas || !canvas.parentElement) return;
     const rect = canvas.parentElement.getBoundingClientRect();
     const width = Math.max(260, rect.width || 340);
     const height = Math.max(170, rect.height || 200);
@@ -507,7 +726,7 @@
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, width, height);
 
-    const pad = { top: 28, right: 14, bottom: 28, left: 40 };
+    const pad = { top: 28, right: 14, bottom: 28, left: 42 };
     const plotW = width - pad.left - pad.right;
     const plotH = height - pad.top - pad.bottom;
 
@@ -523,7 +742,6 @@
       maxV = Math.ceil(maxV + span * 0.12);
     }
 
-    // Horizontal grid lines
     ctx.strokeStyle = '#213138';
     ctx.lineWidth = 1;
     ctx.fillStyle = '#94a8b0';
@@ -547,7 +765,6 @@
     };
     const yFor = (val) => pad.top + plotH - ((val - minV) / (maxV - minV)) * plotH;
 
-    // X-axis labels
     ctx.textAlign = 'center';
     labels.forEach((lbl, idx) => {
       if (labels.length > 7 && idx % 2 !== 0 && idx !== labels.length - 1) return;
@@ -556,25 +773,36 @@
 
     function plotSeries(s, fillArea) {
       if (!s || !s.data.length) return;
-      const pts = s.data.map((v, i) => [xFor(i), yFor(v)]);
+      const pts = s.data.map((v, i) => Number.isFinite(v) ? [xFor(i), yFor(v)] : null);
+      const validPts = pts.filter(Boolean);
+      if (!validPts.length) return;
 
-      if (fillArea && pts.length > 1) {
+      if (fillArea && validPts.length > 1) {
         const grad = ctx.createLinearGradient(0, pad.top, 0, pad.top + plotH);
         grad.addColorStop(0, 'rgba(99, 199, 214, 0.28)');
         grad.addColorStop(1, 'rgba(99, 199, 214, 0.01)');
         ctx.beginPath();
-        ctx.moveTo(pts[0][0], pad.top + plotH);
-        pts.forEach((p) => ctx.lineTo(p[0], p[1]));
-        ctx.lineTo(pts[pts.length - 1][0], pad.top + plotH);
+        ctx.moveTo(validPts[0][0], pad.top + plotH);
+        validPts.forEach((p) => ctx.lineTo(p[0], p[1]));
+        ctx.lineTo(validPts[validPts.length - 1][0], pad.top + plotH);
         ctx.closePath();
         ctx.fillStyle = grad;
         ctx.fill();
       }
 
       ctx.beginPath();
-      pts.forEach((p, idx) => {
-        if (idx === 0) ctx.moveTo(p[0], p[1]);
-        else ctx.lineTo(p[0], p[1]);
+      let started = false;
+      pts.forEach((p) => {
+        if (!p) {
+          started = false;
+          return;
+        }
+        if (!started) {
+          ctx.moveTo(p[0], p[1]);
+          started = true;
+        } else {
+          ctx.lineTo(p[0], p[1]);
+        }
       });
       ctx.strokeStyle = s.color;
       ctx.lineWidth = 2.4;
@@ -582,7 +810,7 @@
       ctx.lineCap = 'round';
       ctx.stroke();
 
-      pts.forEach((p) => {
+      validPts.forEach((p) => {
         ctx.beginPath();
         ctx.arc(p[0], p[1], 3.5, 0, Math.PI * 2);
         ctx.fillStyle = '#0c1214';
@@ -596,7 +824,6 @@
     plotSeries(seriesA, true);
     if (seriesB) plotSeries(seriesB, false);
 
-    // Legend top-left
     ctx.textAlign = 'left';
     ctx.font = '600 11px -apple-system, Noto Sans TC, sans-serif';
     ctx.fillStyle = seriesA.color;
@@ -610,25 +837,34 @@
   function renderTelemetryChart() {
     const canvas = document.getElementById('telemetryChart');
     if (!canvas) return;
-    const score = computeReadiness();
-    const hrv = appState.telemetry.hrv;
-    const recent = appState.history.slice(-6);
 
-    let labels = ['D-6', 'D-5', 'D-4', 'D-3', 'D-2', '昨日', '今日'];
-    let readinessData = [78, 82, 74, 69, 75, 81, score];
-    let hrvData = [66, 70, 63, 58, 64, 69, hrv];
+    const days = Array.from({ length: 7 }, (_, idx) => {
+      const d = new Date();
+      d.setDate(d.getDate() + idx - 6);
+      const key = getTodayStr(d);
+      return { key, entry: appState.telemetryHistory[key] };
+    });
 
-    if (recent.length >= 2) {
-      labels = recent.map((h) => h.date.slice(5)).concat(['今日']);
-      readinessData = recent.map((h) => h.readiness || 78).concat([score]);
-      hrvData = recent.map((h) => h.hrv || 68).concat([hrv]);
+    if (days.some((d) => d.entry)) {
+      const labels = days.map((d) => d.key.slice(5).replace('-', '/'));
+      const scores = days.map((d) => d.entry ? d.entry.score : NaN);
+      const hrvs = days.map((d) => d.entry ? d.entry.hrv : NaN);
+      drawDualLineChart(
+        canvas,
+        labels,
+        { label: '準備度 (分)', data: scores, color: '#63c7d6' },
+        { label: 'HRV (ms)', data: hrvs, color: '#87d69b' }
+      );
+      return;
     }
 
+    const score = computeReadiness();
+    const hrv = currentTelemetry().hrv;
     drawDualLineChart(
       canvas,
-      labels,
-      { label: 'Readiness 準備度', data: readinessData, color: '#63c7d6' },
-      { label: 'HRV (ms)', data: hrvData, color: '#87d69b' }
+      ['D-6', 'D-5', 'D-4', 'D-3', 'D-2', '昨日', '今日'],
+      { label: 'Readiness 預覽', data: [78, 82, 74, 69, 75, 81, score], color: '#63c7d6' },
+      { label: 'HRV (ms)', data: [66, 70, 63, 58, 64, 69, hrv], color: '#87d69b' }
     );
   }
 
@@ -657,7 +893,7 @@
       if (emptyHint) {
         emptyHint.textContent = entries.length
           ? `已累積 ${entries.length} 筆每日體重與營養快照`
-          : '於「三餐營養」點擊「儲存今日體重與飲食紀錄」即可累積長期曲線';
+          : '於「三餐營養」點擊「儲存選定日期體重與飲食快照」即可累積長期曲線';
       }
       drawDualLineChart(canvas, labels, { label: '體重 (kg)', data: weights, color: '#87d69b' }, null);
       return;
@@ -665,195 +901,138 @@
 
     const sessions = appState.history.slice(-10);
     if (sessions.length === 0) {
-      if (emptyHint) emptyHint.textContent = '儲存第一筆訓練後，此處將自動繪製真實訓練容量進步曲線';
-      drawDualLineChart(
-        canvas,
-        ['尚未記錄'],
-        { label: '訓練容量 (kg)', data: [0], color: '#63c7d6' },
-        null
-      );
+      if (emptyHint) emptyHint.textContent = '儲存第一筆訓練後，此處將自動繪製真實外加重量總量曲線';
+      drawDualLineChart(canvas, ['尚未記錄'], { label: '外加重量總量 (kg)', data: [0], color: '#63c7d6' }, null);
       return;
     }
-    if (emptyHint) emptyHint.textContent = `顯示最近 ${sessions.length} 次訓練總容量變化`;
+    if (emptyHint) emptyHint.textContent = `顯示最近 ${sessions.length} 次訓練外加重量總量變化`;
     const labels = sessions.map((s) => s.date.slice(5));
     const vols = sessions.map((s) => s.totalVolume || 0);
-    drawDualLineChart(canvas, labels, { label: '訓練總容量 (kg)', data: vols, color: '#63c7d6' }, null);
+    drawDualLineChart(canvas, labels, { label: '外加重量總量 (kg)', data: vols, color: '#63c7d6' }, null);
   }
 
   /* ============================================================
-     7. BIOMECHANICAL PROCEDURAL SVG RENDERER
+     7. WORKOUT TAB (Session Locking, Timed Sets, Steppers, Memos)
      ============================================================ */
-  function interpolatePose(p1, p2, t) {
-    const lerp = (a, b) => a + (b - a) * t;
-    const lerpPt = (pt1, pt2) => [lerp(pt1[0], pt2[0]), lerp(pt1[1], pt2[1])];
+  function workoutPlan() {
+    if (appState.session) return appState.session;
+    const mode = getRegulationMode(computeReadiness()).mode;
+    const goal = mode === 'recovery' ? 'mobility' : appState.goal;
     return {
-      head: lerpPt(p1.head, p2.head),
-      sh: lerpPt(p1.sh, p2.sh),
-      el: lerpPt(p1.el, p2.el),
-      wr: lerpPt(p1.wr, p2.wr),
-      hip: lerpPt(p1.hip, p2.hip),
-      knee: lerpPt(p1.knee, p2.knee),
-      ank: lerpPt(p1.ank, p2.ank),
-      eq: p1.eq,
-      eqPos: [lerp(p1.eqPos[0], p2.eqPos[0]), lerp(p1.eqPos[1], p2.eqPos[1]), lerp(p1.eqPos[2], p2.eqPos[2]), lerp(p1.eqPos[3], p2.eqPos[3])],
-      arrow: p1.arrow,
-      muscle: [lerp(p1.muscle[0], p2.muscle[0]), lerp(p1.muscle[1], p2.muscle[1]), lerp(p1.muscle[2], p2.muscle[2]), lerp(p1.muscle[3], p2.muscle[3]), lerp(p1.muscle[4], p2.muscle[4])],
-      fault: p2.fault
+      goal,
+      deload: mode === 'deload',
+      exercises: (Array.isArray(appState.customExercises) && appState.customExercises.length > 0)
+        ? appState.customExercises
+        : DATA.GOALS[goal].exercises
     };
   }
 
-  let svgMarkerSeq = 0;
-  function buildPoseSVG(pose, opts) {
-    const width = (opts && opts.width) || 132;
-    const height = (opts && opts.height) || 108;
-    const showArrow = !opts || opts.showArrow !== false;
-    const showFault = opts && opts.showFault;
-    const markerId = `vec-arrow-${++svgMarkerSeq}`;
-
-    const m = pose.muscle;
-    const eq = pose.eqPos;
-    let eqMarkup = '';
-    if (pose.eq === 'barbell') {
-      eqMarkup = `<line x1="${eq[0]}" y1="${eq[1]}" x2="${eq[2]}" y2="${eq[3]}" stroke="var(--data-3)" stroke-width="3.5" stroke-linecap="round" />
-                  <circle cx="${eq[0]}" cy="${eq[1]}" r="4.5" fill="var(--data-3)" />
-                  <circle cx="${eq[2]}" cy="${eq[3]}" r="4.5" fill="var(--data-3)" />`;
-    } else if (pose.eq === 'db') {
-      eqMarkup = `<line x1="${eq[0]}" y1="${eq[1]}" x2="${eq[2]}" y2="${eq[3]}" stroke="var(--data-3)" stroke-width="5" stroke-linecap="round" />`;
-    } else if (pose.eq === 'cable') {
-      eqMarkup = `<line x1="${eq[0]}" y1="${eq[1]}" x2="${eq[2]}" y2="${eq[3]}" stroke="var(--data-3)" stroke-width="2" stroke-dasharray="3 3" />
-                  <circle cx="${eq[0]}" cy="${eq[1]}" r="3" fill="var(--data-3)" />`;
-    } else if (pose.eq === 'wheel') {
-      const cx = (eq[0] + eq[2]) / 2;
-      const cy = (eq[1] + eq[3]) / 2;
-      eqMarkup = `<circle cx="${cx}" cy="${cy}" r="6" fill="none" stroke="var(--data-3)" stroke-width="3" />`;
-    } else {
-      eqMarkup = `<line x1="${eq[0]}" y1="${eq[1]}" x2="${eq[2]}" y2="${eq[3]}" stroke="var(--outline)" stroke-width="2" stroke-linecap="round" />`;
-    }
-
-    let arrowMarkup = '';
-    if (showArrow && pose.arrow) {
-      const a = pose.arrow;
-      arrowMarkup = `<defs><marker id="${markerId}" markerWidth="6" markerHeight="6" refX="4" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="var(--primary)" /></marker></defs>
-        <line x1="${a[0]}" y1="${a[1]}" x2="${a[2]}" y2="${a[3]}" stroke="var(--primary)" stroke-width="1.8" stroke-dasharray="3 2" marker-end="url(#${markerId})" />`;
-    }
-
-    let faultMarkup = '';
-    if (showFault && pose.fault && pose[pose.fault.joint]) {
-      const fj = pose[pose.fault.joint];
-      const fx = fj[0] + pose.fault.dx;
-      const fy = fj[1] + pose.fault.dy;
-      faultMarkup = `<line x1="${fj[0]}" y1="${fj[1]}" x2="${fx}" y2="${fy}" stroke="var(--error)" stroke-width="3" stroke-dasharray="3 2" />
-                     <circle cx="${fx}" cy="${fy}" r="4.5" fill="var(--error)" />
-                     <text x="80" y="126" text-anchor="middle" fill="var(--error)" font-size="8.5" font-weight="600">${escapeHtml(pose.fault.label)}</text>`;
-    }
-
-    return `<svg viewBox="0 0 160 130" width="${width}" height="${height}" aria-hidden="true">
-      <line x1="16" y1="118" x2="144" y2="118" stroke="var(--outline-variant)" stroke-width="1.5" />
-      <ellipse cx="${m[0]}" cy="${m[1]}" rx="${m[2]}" ry="${m[3]}" transform="rotate(${m[4]} ${m[0]} ${m[1]})" fill="var(--cyan-tint)" stroke="var(--primary)" stroke-width="1" stroke-dasharray="2 2" />
-      ${arrowMarkup}
-      <g stroke="var(--on-surface)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" fill="none">
-        <line x1="${pose.hip[0]}" y1="${pose.hip[1]}" x2="${pose.knee[0]}" y2="${pose.knee[1]}" />
-        <line x1="${pose.knee[0]}" y1="${pose.knee[1]}" x2="${pose.ank[0]}" y2="${pose.ank[1]}" />
-        <line x1="${pose.sh[0]}" y1="${pose.sh[1]}" x2="${pose.hip[0]}" y2="${pose.hip[1]}" />
-        <line x1="${pose.sh[0]}" y1="${pose.sh[1]}" x2="${pose.el[0]}" y2="${pose.el[1]}" />
-        <line x1="${pose.el[0]}" y1="${pose.el[1]}" x2="${pose.wr[0]}" y2="${pose.wr[1]}" />
-      </g>
-      <circle cx="${pose.head[0]}" cy="${pose.head[1]}" r="6.5" fill="var(--surface-container-high)" stroke="var(--on-surface)" stroke-width="2.2" />
-      <circle cx="${pose.sh[0]}" cy="${pose.sh[1]}" r="2.5" fill="var(--tertiary)" />
-      <circle cx="${pose.hip[0]}" cy="${pose.hip[1]}" r="2.5" fill="var(--tertiary)" />
-      <circle cx="${pose.knee[0]}" cy="${pose.knee[1]}" r="2.5" fill="var(--tertiary)" />
-      ${eqMarkup}
-      ${faultMarkup}
-    </svg>`;
-  }
-
-  function escapeHtml(str) {
-    return String(str || '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-  }
-
-  /* ============================================================
-     8. WORKOUT TAB (Progressive Overload, Thumb Steppers, Memos)
-     ============================================================ */
   function getActiveExerciseIds() {
-    if (Array.isArray(appState.customExercises) && appState.customExercises.length > 0) {
-      return appState.customExercises;
-    }
-    const reg = getRegulationMode(computeReadiness());
-    if (reg.mode === 'recovery') {
-      return DATA.GOALS.mobility.exercises;
-    }
-    return DATA.GOALS[appState.goal].exercises;
+    return workoutPlan().exercises;
   }
 
-  function calcWorkingWeight(ex) {
-    const goalObj = DATA.GOALS[appState.goal];
-    if (!ex.oneRMKey || ex.oneRMKey === 'bodyweight' || goalObj.pct === 0 || ex.oneRMFactor === 0) {
-      return 0;
-    }
+  function lockWorkout() {
+    if (appState.session) return;
+    const plan = workoutPlan();
+    appState.session = {
+      goal: plan.goal,
+      deload: plan.deload,
+      exercises: plan.exercises.slice(),
+      date: getTodayStr(),
+      readiness: appState.telemetryDate === getTodayStr() && !simulatedTelemetry ? computeReadiness() : computeReadiness(appState.telemetry)
+    };
+  }
+
+  function clearWorkout() {
+    appState.session = null;
+    appState.setLogs = {};
+    appState.warmupDone = [];
+    appState.todayExFeel = {};
+    stopRestTimer();
+  }
+
+  function hasCompletedWork(id) {
+    return Boolean(appState.setLogs[id]?.work?.some((s) => s.done));
+  }
+
+  function setVolume(ex, set) {
+    if (!ex || ex.seconds) return 0;
+    return (Number(set.kg) || 0) * (Number(set.reps) || 0);
+  }
+
+  function calcWorkingWeight(ex, goalObj) {
+    const isAutoScaled = BARBELL_SET.has(ex.id) || (ex.isCustom && ex.oneRMKey && ex.oneRMKey !== 'bodyweight');
+    if (!isAutoScaled || !goalObj || goalObj.pct === 0 || !ex.oneRMFactor) return 0;
     const baseRM = appState.oneRM[ex.oneRMKey] || 60;
     const rawKg = baseRM * ex.oneRMFactor * goalObj.pct;
-    return Math.max(10, Math.round(rawKg / 2.5) * 2.5);
+    return Math.max(0, Math.round(rawKg / 2.5) * 2.5);
   }
 
   function ensureExerciseSetLogs(ex) {
-    const goalObj = DATA.GOALS[appState.goal];
-    const reg = getRegulationMode(computeReadiness());
-    let targetSets = goalObj.sets;
-    if (reg.mode === 'deload') {
-      targetSets = Math.max(2, Math.round(goalObj.sets * 0.8));
+    const plan = workoutPlan();
+    const goalObj = DATA.GOALS[plan.goal];
+    const existing = appState.setLogs[ex.id];
+    if (existing && existing.goal === plan.goal && existing.work && existing.work.length > 0) {
+      return existing;
     }
 
+    const targetSets = Math.max(1, goalObj.sets - Number(plan.deload));
     const lastPerf = getExerciseLastPerformance(ex.id);
-    const defaultKg = calcWorkingWeight(ex);
-    const workKg = lastPerf && lastPerf.kg > 0 && appState.goal !== 'mobility' ? lastPerf.kg : defaultKg;
-    const isCompoundBarbell = ex.oneRMKey && ex.oneRMKey !== 'bodyweight' && ex.oneRMFactor >= 0.5 && workKg >= 30;
-    const targetRepsNum = parseInt(goalObj.reps, 10) || 8;
+    const calcKg = calcWorkingWeight(ex, goalObj);
+    const kg = (!ex.seconds && plan.goal !== 'mobility' && lastPerf && lastPerf.kg > 0) ? lastPerf.kg : calcKg;
+    const reps = ex.seconds || (plan.goal === 'mobility' ? 8 : (parseInt(goalObj.reps, 10) || 8));
 
-    if (!appState.setLogs[ex.id] || appState.setLogs[ex.id].goal !== appState.goal) {
-      const ramp = isCompoundBarbell ? [
-        { label: '空槓', kg: 20, reps: 10, done: false },
-        { label: '50%', kg: Math.max(20, Math.round((workKg * 0.5) / 2.5) * 2.5), reps: 5, done: false },
-        { label: '75%', kg: Math.max(20, Math.round((workKg * 0.75) / 2.5) * 2.5), reps: 3, done: false }
-      ] : [];
+    let previousKg = 0;
+    const ramp = kg >= 30 ? [20, kg * 0.5, kg * 0.75].flatMap((weight, index) => {
+      const rounded = Math.max(20, Math.round(weight / 2.5) * 2.5);
+      if (rounded <= previousKg || rounded >= kg) return [];
+      previousKg = rounded;
+      return [{ label: ['空槓', '50%', '75%'][index], kg: rounded, reps: [10, 5, 3][index], done: false }];
+    }) : [];
 
-      const work = [];
-      for (let i = 0; i < targetSets; i++) {
-        work.push({ kg: workKg, reps: targetRepsNum, rpe: 8, done: false });
-      }
-      appState.setLogs[ex.id] = { goal: appState.goal, ramp: ramp, work: work };
-    }
+    const work = Array.from({ length: targetSets }, () => ({ kg, reps, rpe: 8, done: false }));
+    appState.setLogs[ex.id] = { goal: plan.goal, ramp, work };
     return appState.setLogs[ex.id];
   }
 
   function setGoal(goalKey) {
+    if (!DATA.GOALS[goalKey] || appState.goal === goalKey) return;
     appState.goal = goalKey;
     appState.customExercises = null;
-    appState.setLogs = {};
+    if (!appState.session) appState.setLogs = {};
     renderWorkoutTab();
     renderNutritionTab();
     persistState();
-    showToast(`已切換目標：${DATA.GOALS[goalKey].name}`);
+    showToast(appState.session ? `下次訓練將採用「${DATA.GOALS[goalKey].name}」` : `已切換目標：${DATA.GOALS[goalKey].name}`);
   }
 
   function toggleWarmup(wuId) {
+    lockWorkout();
     const idx = appState.warmupDone.indexOf(wuId);
     if (idx >= 0) appState.warmupDone.splice(idx, 1);
     else appState.warmupDone.push(wuId);
+    updateTelemetryDisplays();
     renderWorkoutTab();
     persistState();
   }
 
+  function changeExerciseList(ids) {
+    appState.customExercises = ids;
+    if (appState.session) appState.session.exercises = ids.slice();
+  }
+
   function renderWorkoutTab() {
-    const goalObj = DATA.GOALS[appState.goal];
+    const plan = workoutPlan();
+    const goalObj = DATA.GOALS[plan.goal];
+    const sesDateEl = document.getElementById('session-date');
+    if (sesDateEl) {
+      sesDateEl.textContent = appState.session ? `進行中訓練鎖定日期：${appState.session.date}` : '';
+    }
     document.querySelectorAll('.goal-btn').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.goal === appState.goal);
     });
     const tagEl = document.getElementById('goal-spec-tag');
-    if (tagEl) tagEl.textContent = goalObj.tag;
+    if (tagEl) tagEl.textContent = `${goalObj.name} · ${goalObj.tag}`;
 
     const wuList = document.getElementById('warmup-list');
     if (wuList) {
@@ -886,20 +1065,21 @@
       const lastPerf = getExerciseLastPerformance(ex.id);
       const memoVal = appState.exerciseMemos[ex.id] || '';
       const curFeel = appState.todayExFeel[ex.id] || '';
+      const unitLabel = ex.seconds ? '秒數' : '次數';
+      const stepRepDelta = ex.seconds ? 15 : 1;
 
       logs.work.forEach((s) => {
         totalSets++;
         if (s.done) {
           doneSets++;
-          const effectiveKg = s.kg > 0 ? s.kg : appState.oneRM.bodyweight;
-          totalVol += effectiveKg * s.reps;
+          totalVol += setVolume(ex, s);
         }
       });
 
       const lastBanner = lastPerf
         ? `<div class="well" style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 10px;">
-             <span class="data-label" style="color:var(--tertiary);">上次最佳 (${lastPerf.date.slice(5)})：${lastPerf.kg > 0 ? `${lastPerf.kg}kg` : '自重'} × ${lastPerf.reps} @RPE${lastPerf.rpe}${lastPerf.e1rm ? ` · e1RM ${lastPerf.e1rm}` : ''}</span>
-             <button type="button" class="btn btn-sm" style="min-height:28px; padding:2px 8px;" onclick="FitFlow.applyLastWeight('${ex.id}')">帶入+2.5kg</button>
+             <span class="data-label" style="color:var(--tertiary);">上次最佳 (${lastPerf.date.slice(5)})：${lastPerf.kg > 0 ? `${lastPerf.kg}kg × ` : ''}${lastPerf.reps}${ex.seconds ? '秒' : '次'} @RPE${lastPerf.rpe}${lastPerf.e1rm ? ` · e1RM ${lastPerf.e1rm}` : ''}</span>
+             ${!ex.seconds && lastPerf.kg > 0 ? `<button type="button" class="btn btn-sm" style="min-height:28px; padding:2px 8px;" onclick="FitFlow.applyLastWeight('${ex.id}')">帶入+2.5kg</button>` : ''}
            </div>`
         : '';
 
@@ -917,16 +1097,16 @@
           <span class="mono-num data-label" style="text-align:center;">W${sIdx + 1}</span>
           <div class="stepper-box">
             <button type="button" class="step-mini-btn" onclick="FitFlow.stepWorkSet('${ex.id}', ${sIdx}, 'kg', -2.5)" aria-label="減 2.5kg">−</button>
-            <input type="number" inputmode="decimal" class="set-input" value="${s.kg}" step="2.5" min="0" aria-label="重量 kg" onchange="FitFlow.updateWorkSet('${ex.id}', ${sIdx}, 'kg', this.value)">
+            <input type="number" inputmode="decimal" class="set-input" value="${s.kg}" step="0.5" min="0" max="1000" aria-label="重量 kg" onchange="FitFlow.updateWorkSet('${ex.id}', ${sIdx}, 'kg', this.value)">
             <button type="button" class="step-mini-btn" onclick="FitFlow.stepWorkSet('${ex.id}', ${sIdx}, 'kg', 2.5)" aria-label="加 2.5kg">+</button>
           </div>
           <div class="stepper-box">
-            <button type="button" class="step-mini-btn" onclick="FitFlow.stepWorkSet('${ex.id}', ${sIdx}, 'reps', -1)" aria-label="減 1 次">−</button>
-            <input type="number" inputmode="numeric" class="set-input" value="${s.reps}" min="1" max="99" aria-label="次數" onchange="FitFlow.updateWorkSet('${ex.id}', ${sIdx}, 'reps', this.value)">
-            <button type="button" class="step-mini-btn" onclick="FitFlow.stepWorkSet('${ex.id}', ${sIdx}, 'reps', 1)" aria-label="加 1 次">+</button>
+            <button type="button" class="step-mini-btn" onclick="FitFlow.stepWorkSet('${ex.id}', ${sIdx}, 'reps', -${stepRepDelta})" aria-label="減少${unitLabel}">−</button>
+            <input type="number" inputmode="numeric" class="set-input" value="${s.reps}" min="1" max="${ex.seconds ? 600 : 100}" aria-label="${unitLabel}" onchange="FitFlow.updateWorkSet('${ex.id}', ${sIdx}, 'reps', this.value)">
+            <button type="button" class="step-mini-btn" onclick="FitFlow.stepWorkSet('${ex.id}', ${sIdx}, 'reps', ${stepRepDelta})" aria-label="增加${unitLabel}">+</button>
           </div>
           <input type="number" inputmode="decimal" class="set-input-standalone" value="${s.rpe}" min="5" max="10" step="0.5" aria-label="RPE" onchange="FitFlow.updateWorkSet('${ex.id}', ${sIdx}, 'rpe', this.value)">
-          <button type="button" class="set-done-btn ${s.done ? 'completed' : ''}" onclick="FitFlow.toggleWorkSet('${ex.id}', ${sIdx})" aria-label="完成此組">✓</button>
+          <button type="button" class="set-done-btn ${s.done ? 'completed' : ''}" onclick="FitFlow.toggleWorkSet('${ex.id}', ${sIdx})" aria-label="完成此組" aria-pressed="${s.done}">✓</button>
         </div>
       `).join('');
 
@@ -935,25 +1115,31 @@
         return `<button type="button" class="filter-chip ${active ? 'active' : ''}" style="min-height:30px; padding:2px 10px; font-size:0.72rem;" onclick="FitFlow.setExerciseFeel('${ex.id}', '${ft.id}')">${ft.label}</button>`;
       }).join('');
 
+      const weightBadge = logs.work[0] && logs.work[0].kg > 0
+        ? `${logs.work[0].kg} kg`
+        : ex.oneRMKey === 'bodyweight'
+          ? '自重／無外加負重'
+          : '重量自填';
+
       return `<article class="ex-card">
         <div class="panel-header">
           <div>
             <div class="data-label">${escapeHtml(ex.cat)} · ${escapeHtml(ex.muscles)}</div>
             <h3 class="subhead">${exIdx + 1}. ${escapeHtml(ex.name)} <span class="data-label">(${escapeHtml(ex.en)})</span></h3>
           </div>
-          <span class="status-chip cyan">${logs.work[0] && logs.work[0].kg > 0 ? `${logs.work[0].kg} kg` : '自重/活動度'}</span>
+          <span class="status-chip cyan">${weightBadge}</span>
         </div>
 
         ${lastBanner}
 
-        <div class="ex-diagram-strip" onclick="FitFlow.openExerciseModal('${ex.id}')" title="點擊開啟完整動態解析">
+        <div class="ex-diagram-strip" onclick="FitFlow.openExerciseModal('${ex.id}')" title="點擊開啟逆向運動學動態解析">
           <div class="pose-box">
-            ${buildPoseSVG(ex.poseStart, { width: 112, height: 92, showArrow: true })}
+            ${drawExercise(ex, 0, { width: 118, height: 96 })}
             <span class="pose-caption">起始 Setup</span>
           </div>
           <span class="data-label" style="color:var(--primary);">▶ 動態圖解</span>
           <div class="pose-box">
-            ${buildPoseSVG(ex.poseEnd, { width: 112, height: 92, showArrow: true })}
+            ${drawExercise(ex, 1, { width: 118, height: 96 })}
             <span class="pose-caption">終點 End</span>
           </div>
         </div>
@@ -965,7 +1151,7 @@
         <div class="set-header-row">
           <span style="text-align:center;">組</span>
           <span style="text-align:center;">重量 (kg)</span>
-          <span style="text-align:center;">次數</span>
+          <span style="text-align:center;">${unitLabel}</span>
           <span style="text-align:center;">RPE</span>
           <span style="text-align:center;">完成</span>
         </div>
@@ -1004,13 +1190,14 @@
     let doneSets = 0;
     let totalVol = 0;
     getActiveExerciseIds().forEach((id) => {
+      const ex = findExercise(id);
       const l = appState.setLogs[id];
-      if (!l) return;
+      if (!l || !ex) return;
       l.work.forEach((s) => {
         totalSets++;
         if (s.done) {
           doneSets++;
-          totalVol += (s.kg > 0 ? s.kg : appState.oneRM.bodyweight) * s.reps;
+          totalVol += setVolume(ex, s);
         }
       });
     });
@@ -1024,11 +1211,8 @@
   }
 
   function setExerciseFeel(exId, feelId) {
-    if (appState.todayExFeel[exId] === feelId) {
-      delete appState.todayExFeel[exId];
-    } else {
-      appState.todayExFeel[exId] = feelId;
-    }
+    if (appState.todayExFeel[exId] === feelId) delete appState.todayExFeel[exId];
+    else appState.todayExFeel[exId] = feelId;
     renderWorkoutTab();
     persistState();
   }
@@ -1037,11 +1221,13 @@
     const last = getExerciseLastPerformance(exId);
     const log = appState.setLogs[exId];
     if (!last || !log) return;
+    lockWorkout();
     const nextKg = last.kg > 0 ? last.kg + 2.5 : 0;
     log.work.forEach((w) => {
       w.kg = nextKg;
       w.reps = last.reps;
     });
+    updateTelemetryDisplays();
     renderWorkoutTab();
     persistState();
     showToast(`已依漸進超負荷帶入 ${nextKg} kg × ${last.reps}`);
@@ -1050,37 +1236,48 @@
   function toggleRampSet(exId, rIdx) {
     const log = appState.setLogs[exId];
     if (!log || !log.ramp[rIdx]) return;
+    lockWorkout();
     log.ramp[rIdx].done = !log.ramp[rIdx].done;
+    updateTelemetryDisplays();
     renderWorkoutTab();
     persistState();
     if (log.ramp[rIdx].done) startRestTimer(60);
   }
 
   function stepWorkSet(exId, sIdx, field, delta) {
+    const ex = findExercise(exId);
     const log = appState.setLogs[exId];
-    if (!log || !log.work[sIdx]) return;
+    if (!log || !log.work[sIdx] || !ex) return;
+    lockWorkout();
     if (field === 'kg') {
-      log.work[sIdx].kg = Math.max(0, Math.round((log.work[sIdx].kg + delta) * 10) / 10);
+      log.work[sIdx].kg = clamp(Math.round((log.work[sIdx].kg + delta) * 10) / 10, 0, 1000);
     } else if (field === 'reps') {
-      log.work[sIdx].reps = Math.max(1, Math.min(99, log.work[sIdx].reps + delta));
+      log.work[sIdx].reps = clamp(Math.round(log.work[sIdx].reps + delta), 1, ex.seconds ? 600 : 100);
     }
+    updateTelemetryDisplays();
     renderWorkoutTab();
     persistState();
   }
 
   function updateWorkSet(exId, sIdx, field, val) {
+    const ex = findExercise(exId);
     const log = appState.setLogs[exId];
-    if (!log || !log.work[sIdx]) return;
-    const n = Number(val);
-    if (Number.isNaN(n)) return;
-    log.work[sIdx][field] = Math.max(0, n);
+    if (!log || !log.work[sIdx] || !ex) return;
+    if (val === '' || !Number.isFinite(Number(val))) return;
+    const bounds = { kg: [0, 1000], reps: [1, ex.seconds ? 600 : 100], rpe: [5, 10] };
+    if (!bounds[field]) return;
+    lockWorkout();
+    const n = clamp(val, bounds[field][0], bounds[field][1]);
+    log.work[sIdx][field] = field === 'reps' ? Math.round(n) : n;
+    updateTelemetryDisplays();
     recalcSummaryOnly();
     persistState();
   }
 
   function addSetRow(exId) {
     const log = appState.setLogs[exId];
-    if (!log || !log.work.length) return;
+    if (!log || !log.work.length || log.work.length >= 12) return;
+    lockWorkout();
     const prev = log.work[log.work.length - 1];
     log.work.push({ kg: prev.kg, reps: prev.reps, rpe: prev.rpe, done: false });
     renderWorkoutTab();
@@ -1093,6 +1290,10 @@
       showToast('每個動作至少保留 1 組');
       return;
     }
+    if (log.work[log.work.length - 1].done) {
+      showToast('最後一組已完成勾選，請先取消勾選或直接儲存');
+      return;
+    }
     log.work.pop();
     renderWorkoutTab();
     persistState();
@@ -1101,12 +1302,14 @@
   function toggleWorkSet(exId, sIdx) {
     const log = appState.setLogs[exId];
     if (!log || !log.work[sIdx]) return;
+    lockWorkout();
     const nowDone = !log.work[sIdx].done;
     log.work[sIdx].done = nowDone;
+    updateTelemetryDisplays();
     renderWorkoutTab();
     persistState();
     if (nowDone) {
-      const rest = DATA.GOALS[appState.goal].rest || 90;
+      const rest = DATA.GOALS[workoutPlan().goal].rest || 90;
       startRestTimer(rest);
     }
   }
@@ -1117,24 +1320,28 @@
       showToast('至少保留一項訓練動作');
       return;
     }
+    if (hasCompletedWork(current[idx])) {
+      showToast('請先儲存已完成的工作組');
+      return;
+    }
     current.splice(idx, 1);
-    appState.customExercises = current;
+    changeExerciseList(current);
     renderWorkoutTab();
     persistState();
   }
 
   function resetWorkoutPlan() {
+    if (appState.session && !confirm('清除這次尚未儲存的訓練進度？')) return;
+    clearWorkout();
     appState.customExercises = null;
-    appState.setLogs = {};
-    appState.warmupDone = [];
-    appState.todayExFeel = {};
+    updateTelemetryDisplays();
     renderWorkoutTab();
     persistState();
     showToast('已重設為預設課表');
   }
 
   /* ============================================================
-     9. POST-WORKOUT SAVE & FEEDBACK SHEET (With e1RM Auto-Detect)
+     8. POST-WORKOUT SAVE & FEEDBACK SHEET
      ============================================================ */
   function openSaveWorkoutSheet() {
     const exIds = getActiveExerciseIds();
@@ -1149,9 +1356,8 @@
       const completed = log.work.filter((s) => s.done);
       doneSets += completed.length;
       completed.forEach((s) => {
-        totalVol += (s.kg > 0 ? s.kg : appState.oneRM.bodyweight) * s.reps;
-        // Check 1RM breakthrough for core lifts
-        if (ex.oneRMKey && ex.oneRMKey !== 'bodyweight' && ex.oneRMFactor === 1.0 && s.kg > 0 && s.reps >= 1 && s.reps <= 12) {
+        totalVol += setVolume(ex, s);
+        if (!ex.seconds && ex.oneRMKey && ex.oneRMKey !== 'bodyweight' && ex.oneRMFactor === 1.0 && s.kg > 0 && s.reps >= 1 && s.reps <= 12) {
           const e1rm = Math.round((s.kg * (1 + s.reps / 30)) / 2.5) * 2.5;
           const curRM = appState.oneRM[ex.oneRMKey] || 0;
           if (e1rm > curRM) {
@@ -1179,7 +1385,7 @@
 
     const sumEl = document.getElementById('post-workout-summary-line');
     if (sumEl) {
-      sumEl.textContent = `今日完成 ${doneSets} 組 · 總容量 ${Math.round(totalVol).toLocaleString()} kg · Readiness ${computeReadiness()} 分`;
+      sumEl.textContent = `今日完成 ${doneSets} 組 · 外加重量總量 ${Math.round(totalVol).toLocaleString()} kg · Readiness ${computeReadiness()} 分`;
     }
 
     const prBox = document.getElementById('post-pr-box');
@@ -1245,10 +1451,11 @@
   }
 
   function confirmSaveWorkout() {
+    lockWorkout();
+    const session = appState.session;
     const exIds = getActiveExerciseIds();
     let doneSets = 0;
     let totalVol = 0;
-    const parts = [];
     const detailedExercises = [];
 
     exIds.forEach((id) => {
@@ -1259,22 +1466,20 @@
       if (completed.length > 0) {
         doneSets += completed.length;
         completed.forEach((s) => {
-          totalVol += (s.kg > 0 ? s.kg : appState.oneRM.bodyweight) * s.reps;
+          totalVol += setVolume(ex, s);
         });
-        const topKg = Math.max(...completed.map((c) => c.kg));
+        const unit = ex.seconds ? '秒' : '次';
         const feelId = appState.todayExFeel[id] || null;
-        const feelObj = DATA.FEEL_TAGS.find((f) => f.id === feelId);
-        parts.push(`${ex.name}(${completed.length}組${topKg > 0 ? `/${topKg}kg` : ''}${feelObj ? `·${feelObj.label}` : ''})`);
         detailedExercises.push({
           id: ex.id,
           name: ex.name,
+          unit: unit,
           feel: feelId,
           sets: completed
         });
       }
     });
 
-    // Apply checked 1RM breakthroughs
     document.querySelectorAll('.pr-upgrade-check:checked').forEach((chk) => {
       const k = chk.dataset.rmkey;
       const v = Number(chk.dataset.newrm);
@@ -1283,26 +1488,32 @@
 
     const noteVal = (document.getElementById('post-workout-note')?.value || '').trim();
     const syncFb = document.getElementById('post-sync-feedback')?.checked;
-    const dateStr = getTodayStr();
+    const dateStr = session ? session.date : getTodayStr();
+    const goalName = DATA.GOALS[session ? session.goal : appState.goal].name;
+
+    const summary = detailedExercises.map((ex) => {
+      const feelObj = DATA.FEEL_TAGS.find((f) => f.id === ex.feel);
+      const setsStr = ex.sets.map((s) => `${s.kg ? `${s.kg} kg × ` : ''}${s.reps}${ex.unit} @${s.rpe}`).join(' / ');
+      return `${ex.name}${feelObj ? `[${feelObj.label}]` : ''} ${setsStr}`;
+    }).join('；');
 
     const record = {
       id: Date.now(),
       date: dateStr,
-      goalKey: appState.goal,
-      goalName: DATA.GOALS[appState.goal].name,
-      readiness: computeReadiness(),
+      goalName: goalName,
+      readiness: session ? session.readiness : computeReadiness(),
       hrv: appState.telemetry.hrv,
       doneSets: doneSets,
       totalVolume: Math.round(totalVol),
+      volumeType: 'external',
       rating: sessionRating,
       joints: selectedJointTags.slice(),
       note: noteVal,
-      summary: parts.join('、'),
+      summary: summary,
       exercises: detailedExercises
     };
     appState.history.push(record);
 
-    // Auto-create feedback entry if user requested or reported joint discomfort
     const hasPain = selectedJointTags.some((t) => t !== '無不適');
     if (syncFb || hasPain) {
       const autoText = [
@@ -1322,15 +1533,16 @@
       });
     }
 
+    clearWorkout();
     closeSaveWorkoutSheet();
-    syncControlsFromState();
+    syncControlsFromState(true);
     renderAll();
     persistState();
-    showToast(`已儲存今日訓練與體感回饋（共 ${doneSets} 組）`);
+    showToast(`已儲存 ${dateStr} 訓練與體感回饋（共 ${doneSets} 組）`);
   }
 
   /* ============================================================
-     10. WALL-CLOCK REST TIMER (Accurate across iOS Lock Screen)
+     9. WALL-CLOCK REST TIMER
      ============================================================ */
   function playChime() {
     try {
@@ -1391,7 +1603,7 @@
     if (pauseBtn) pauseBtn.textContent = '暫停';
     renderRestDisplay();
     clearInterval(restInterval);
-    restInterval = setInterval(tickRestTimer, 400);
+    restInterval = setInterval(tickRestTimer, 250);
   }
 
   function adjustRestTimer(delta) {
@@ -1426,13 +1638,11 @@
   }
 
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && restRunning) {
-      tickRestTimer();
-    }
+    if (document.visibilityState === 'visible' && restRunning) tickRestTimer();
   });
 
   /* ============================================================
-     11. EXERCISE LIBRARY, CUSTOM EXERCISE CREATOR & PICKER
+     10. EXERCISE LIBRARY, CUSTOM EXERCISES & PICKER
      ============================================================ */
   function setLibCategory(cat) {
     libCategory = cat;
@@ -1466,7 +1676,7 @@
 
     const countLbl = document.getElementById('library-count-label');
     if (countLbl) {
-      countLbl.textContent = `顯示 ${filtered.length} / 共 ${allEx.length} 項動作（含自訂 ${appState.userExercises.length} 項）`;
+      countLbl.textContent = `顯示 ${filtered.length} / 共 ${allEx.length} 項動作 · 含起始、終點與常見錯誤標記`;
     }
 
     const grid = document.getElementById('library-grid');
@@ -1474,7 +1684,7 @@
 
     if (filtered.length === 0) {
       grid.innerHTML = `<div class="panel">
-        <p style="margin:0;">找不到符合條件的動作。您可以直接點擊上方「+ 新增自訂動作」擴充專屬圖庫！</p>
+        <p style="margin:0;">找不到符合「${escapeHtml(query)}」的動作，可清除關鍵字或點擊上方「+ 新增自訂動作」！</p>
       </div>`;
       return;
     }
@@ -1491,16 +1701,16 @@
           <span class="data-label">${escapeHtml(ex.tempo)}</span>
         </div>
         <div class="data-label">目標肌群：${escapeHtml(ex.muscles)}</div>
-        ${last ? `<div class="data-label" style="color:var(--tertiary);">最近紀錄 (${last.date})：${last.kg > 0 ? `${last.kg}kg` : '自重'} × ${last.reps}</div>` : ''}
+        ${last ? `<div class="data-label" style="color:var(--tertiary);">最近紀錄 (${last.date})：${last.kg > 0 ? `${last.kg}kg × ` : ''}${last.reps}${ex.seconds ? '秒' : '次'}</div>` : ''}
         ${memo ? `<div class="well" style="font-size:0.8125rem; color:var(--warning);">備忘：${escapeHtml(memo)}</div>` : ''}
         <div class="ex-diagram-strip" onclick="FitFlow.openExerciseModal('${ex.id}')">
           <div class="pose-box">
-            ${buildPoseSVG(ex.poseStart, { width: 108, height: 88 })}
+            ${drawExercise(ex, 0, { width: 112, height: 92 })}
             <span class="pose-caption">起始 Setup</span>
           </div>
           <span class="data-label" style="color:var(--primary);">▶ 動態示範</span>
           <div class="pose-box">
-            ${buildPoseSVG(ex.poseEnd, { width: 108, height: 88 })}
+            ${drawExercise(ex, 1, { width: 112, height: 92 })}
             <span class="pose-caption">終點 End</span>
           </div>
         </div>
@@ -1529,7 +1739,7 @@
     const cat = document.getElementById('cx-cat')?.value || '下肢腿臀';
     const muscles = (document.getElementById('cx-muscles')?.value || '').trim() || cat;
     const rmKey = document.getElementById('cx-rmkey')?.value || 'bodyweight';
-    const factor = Number(document.getElementById('cx-factor')?.value) || 0.5;
+    const factor = Number(document.getElementById('cx-factor')?.value) || 0.7;
     const cues = (document.getElementById('cx-cues')?.value || '').trim() || '保持核心穩定與全幅度控制。';
 
     if (!name) {
@@ -1539,10 +1749,10 @@
 
     const newEx = {
       id: `custom_${Date.now()}`,
-      name: name,
-      en: en,
-      cat: cat,
-      muscles: muscles,
+      name,
+      en,
+      cat,
+      muscles,
       oneRMKey: rmKey,
       oneRMFactor: rmKey === 'bodyweight' ? 1.0 : factor,
       tempo: '3-1-1-0',
@@ -1550,7 +1760,7 @@
       setup: '調整合適器材高度與站姿，確保關節對齊力線並收緊核心。',
       execution: '全程維持目標肌群張力完成向心與離心控制，不借力甩動。',
       errors: '聳肩、腰椎過度代償或動作幅度縮水。',
-      cues: cues
+      cues
     };
 
     appState.userExercises.push(newEx);
@@ -1576,17 +1786,18 @@
   }
 
   function addExerciseToWorkout(exId) {
+    const ex = findExercise(exId);
+    if (!ex) return;
     const current = getActiveExerciseIds().slice();
     if (current.indexOf(exId) >= 0) {
       showToast('今日課表已包含此動作');
       return;
     }
     current.push(exId);
-    appState.customExercises = current;
+    changeExerciseList(current);
     renderWorkoutTab();
     persistState();
-    const ex = findExercise(exId);
-    showToast(`已將「${ex ? ex.name : exId}」加入今日課表`);
+    showToast(`已將「${ex.name}」加入今日課表`);
   }
 
   function openAddExercisePicker() {
@@ -1618,7 +1829,7 @@
     if (!listEl) return;
 
     const matches = getAllExercises().filter((ex) => {
-      return !q || ex.name.toLowerCase().includes(q) || ex.cat.toLowerCase().includes(q) || ex.muscles.toLowerCase().includes(q);
+      return !q || ex.name.toLowerCase().includes(q) || ex.en.toLowerCase().includes(q) || ex.cat.toLowerCase().includes(q) || ex.muscles.toLowerCase().includes(q);
     });
 
     listEl.innerHTML = matches.map((ex) => `<button type="button" class="check-item" onclick="FitFlow.confirmPickerChoice('${ex.id}')">
@@ -1631,27 +1842,36 @@
   }
 
   function confirmPickerChoice(exId) {
+    if (!findExercise(exId)) return;
     const current = getActiveExerciseIds().slice();
+    if (current.includes(exId)) {
+      showToast('目前課表已包含此動作');
+      return;
+    }
     if (pickerTargetIndex === null) {
-      if (current.indexOf(exId) < 0) current.push(exId);
+      current.push(exId);
     } else {
+      if (hasCompletedWork(current[pickerTargetIndex])) {
+        showToast('請先儲存已完成的工作組');
+        return;
+      }
       current[pickerTargetIndex] = exId;
     }
-    appState.customExercises = current;
+    changeExerciseList(current);
     closePickerModal();
     renderWorkoutTab();
     persistState();
-    showToast('今日課表動作已更新');
+    showToast('課表動作已更新');
   }
 
   /* ============================================================
-     12. INTERACTIVE EXERCISE DETAIL & ANIMATION MODAL
+     11. INTERACTIVE IK EXERCISE MODAL & POSE ENDPOINT SWITCH
      ============================================================ */
   function openExerciseModal(exId) {
     const ex = findExercise(exId);
     if (!ex) return;
     modalExId = exId;
-    modalPlaying = true;
+    modalPlaying = !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     modalShowFault = false;
     modalSpeed = 1.0;
     modalAnimPhase = 0;
@@ -1676,7 +1896,7 @@
     const playBtn = document.getElementById('modal-play-btn');
     const faultBtn = document.getElementById('modal-fault-btn');
     const speedBtn = document.getElementById('modal-speed-btn');
-    if (playBtn) playBtn.textContent = '暫停動畫';
+    if (playBtn) playBtn.textContent = modalPlaying ? '暫停動畫' : '播放動畫';
     if (faultBtn) faultBtn.classList.remove('btn-primary');
     if (speedBtn) speedBtn.textContent = '速度：1.0x';
 
@@ -1684,13 +1904,14 @@
     if (footer) {
       footer.innerHTML = `
         <button type="button" class="btn btn-primary" onclick="FitFlow.addExerciseToWorkout('${ex.id}'); FitFlow.closeExerciseModal();">+ 加入今日課表</button>
-        <button type="button" class="btn btn-amber" onclick="FitFlow.closeExerciseModal(); FitFlow.openFeedbackQuickModal('${escapeHtml(ex.name)}');">回報此動作調整建議</button>
+        <button type="button" class="btn btn-amber" onclick="FitFlow.closeExerciseModal(); FitFlow.openFeedbackQuickModal('${escapeHtml(ex.name)}');">回報此動作建議</button>
       `;
     }
 
     const modal = document.getElementById('exercise-modal');
     if (modal) modal.classList.add('open');
-    startModalAnimation();
+    renderModalFrame();
+    if (modalPlaying) startModalAnimation();
   }
 
   function saveModalMemo() {
@@ -1706,6 +1927,7 @@
   function closeExerciseModal() {
     cancelAnimationFrame(modalRAF);
     modalRAF = null;
+    modalExId = null;
     const modal = document.getElementById('exercise-modal');
     if (modal) modal.classList.remove('open');
   }
@@ -1730,38 +1952,41 @@
     if (speedBtn) speedBtn.textContent = `速度：${modalSpeed.toFixed(1)}x`;
   }
 
+  function showPoseEndpoint() {
+    if (modalPlaying) toggleModalPlay();
+    modalAnimPhase = Math.cos(modalAnimPhase) > 0 ? Math.PI : 0;
+    renderModalFrame();
+  }
+
   function renderModalFrame() {
     const ex = findExercise(modalExId);
     const stage = document.getElementById('modal-svg-stage');
     const phaseEl = document.getElementById('modal-anim-phase');
     if (!ex || !stage) return;
 
-    const cycle = (Math.sin(modalAnimPhase - Math.PI / 2) + 1) / 2;
-    const pose = interpolatePose(ex.poseStart, ex.poseEnd, cycle);
-    stage.innerHTML = buildPoseSVG(pose, { width: 215, height: 180, showArrow: true, showFault: modalShowFault });
+    const cycle = (1 - Math.cos(modalAnimPhase)) / 2;
+    const forward = Math.sin(modalAnimPhase) >= 0;
+    stage.innerHTML = drawExercise(ex, cycle, {
+      width: 310,
+      height: 215,
+      reverse: !forward,
+      showFault: modalShowFault
+    });
 
     if (phaseEl) {
-      if (cycle < 0.15) phaseEl.textContent = '起始姿勢 Setup';
-      else if (cycle > 0.85) phaseEl.textContent = '頂峰收縮 / 底部停頓';
-      else if (Math.cos(modalAnimPhase - Math.PI / 2) >= 0) phaseEl.textContent = '離心控制 Eccentric';
-      else phaseEl.textContent = '向心發力 Concentric';
+      const motion = movementLabels(ex);
+      phaseEl.textContent = cycle < 0.04 ? '起始姿勢' : cycle > 0.96 ? '終點姿勢' : motion[forward ? 0 : 1];
     }
   }
 
   function startModalAnimation() {
     cancelAnimationFrame(modalRAF);
-    const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reducedMotion) {
-      modalAnimPhase = Math.PI;
-      renderModalFrame();
-      return;
-    }
     let lastTime = performance.now();
     function step(now) {
-      if (!modalPlaying) return;
-      const dt = (now - lastTime) / 1000;
+      if (!modalPlaying || !modalExId) return;
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
-      modalAnimPhase += dt * 1.8 * modalSpeed;
+      modalAnimPhase = (modalAnimPhase + dt * 1.8 * modalSpeed) % (2 * Math.PI);
       renderModalFrame();
       modalRAF = requestAnimationFrame(step);
     }
@@ -1769,28 +1994,30 @@
   }
 
   /* ============================================================
-     13. 1RM, PERIODIZATION & HISTORY LOGS
+     12. 1RM, PERIODIZATION & HISTORY LOGS
      ============================================================ */
   function updateOneRM() {
-    const getN = (id, def) => {
-      const el = document.getElementById(id);
-      return el ? Math.max(15, Number(el.value) || def) : def;
-    };
-    appState.oneRM.squat = getN('rm-squat', 120);
-    appState.oneRM.bench = getN('rm-bench', 90);
-    appState.oneRM.deadlift = getN('rm-deadlift', 145);
-    appState.oneRM.ohp = getN('rm-ohp', 60);
-    appState.setLogs = {};
-
+    for (const key of ['squat', 'bench', 'deadlift', 'ohp']) {
+      const input = document.getElementById(`rm-${key}`);
+      if (!input) continue;
+      appState.oneRM[key] = clamp(input.value || appState.oneRM[key], Number(input.min), Number(input.max));
+      input.value = appState.oneRM[key];
+    }
+    if (!appState.session) appState.setLogs = {};
     renderPeriodizationAndHistory();
     renderWorkoutTab();
     persistState();
   }
 
   function updatePeriodization() {
-    const tot = Number(document.getElementById('input-total-weeks')?.value) || 12;
-    const cur = Math.min(tot, Math.max(1, Number(document.getElementById('input-current-week')?.value) || 1));
+    const total = document.getElementById('input-total-weeks');
+    const current = document.getElementById('input-current-week');
+    if (!total || !current) return;
+    const tot = Number(total.value) || 12;
+    const cur = Math.round(clamp(current.value || appState.periodization.currentWeek, 1, tot));
     appState.periodization = { totalWeeks: tot, currentWeek: cur };
+    current.max = String(tot);
+    current.value = cur;
     renderPeriodizationAndHistory();
     persistState();
   }
@@ -1808,7 +2035,7 @@
     const pct = Math.round((p.currentWeek / p.totalWeeks) * 100);
     const nextBlock = Math.ceil(p.currentWeek / 4) * 4;
     const targetWeek = Math.min(p.totalWeeks, nextBlock);
-    const daysToTest = Math.max(1, (targetWeek - p.currentWeek) * 7 + 7);
+    const testWeek = targetWeek === p.currentWeek ? '本週' : `第 ${targetWeek} 週`;
     const phaseName = p.currentWeek <= Math.floor(p.totalWeeks * 0.45)
       ? '肌肥大累積期'
       : p.currentWeek <= Math.floor(p.totalWeeks * 0.8)
@@ -1819,17 +2046,17 @@
       const el = document.getElementById(id);
       if (el) el.textContent = txt;
     };
-    setTxt('header-cycle-info', `W${p.currentWeek}/${p.totalWeeks} · 檢驗倒數 ${daysToTest} 天 · 累積 ${appState.history.length} 練`);
+    setTxt('header-cycle-info', `第 ${p.currentWeek}/${p.totalWeeks} 週 · 檢驗：${testWeek} · 累積 ${appState.history.length} 練`);
     setTxt('cycle-phase-badge', phaseName);
     setTxt('cycle-week-display', `W${p.currentWeek} / ${p.totalWeeks}`);
-    setTxt('cycle-countdown-display', `${daysToTest} 天`);
+    setTxt('cycle-countdown-display', testWeek);
     setTxt('cycle-pct-display', `${pct}%`);
 
     const bar = document.getElementById('cycle-progress-bar');
     if (bar) bar.style.width = `${pct}%`;
 
     const sbd = appState.oneRM.squat + appState.oneRM.bench + appState.oneRM.deadlift;
-    setTxt('rm-ratio-summary', `三大項總和 (SBD)：${sbd} kg · 課表依目標百分比自動四捨五入至 2.5 kg`);
+    setTxt('rm-ratio-summary', `總和三大項 (SBD)：${sbd} kg · 課表依目標百分比自動四捨五入至 2.5 kg`);
 
     renderHistoryTrendChart();
 
@@ -1838,7 +2065,7 @@
     if (!appState.history || appState.history.length === 0) {
       histList.innerHTML = `<div class="well">
         <div style="font-weight:600; margin-bottom:4px;">尚無已儲存的訓練紀錄</div>
-        <p class="data-label" style="margin:0;">於「今日課表」勾選完成的工作組並點擊「完成訓練並記錄體感」，所有紀錄將永久保存在本機並支援匯出備份。</p>
+        <p class="data-label" style="margin:0;">於「今日課表」勾選完成的工作組並點擊「完成訓練並記錄今日體感與回饋」，紀錄將永久保存在本機並支援匯出備份。</p>
       </div>`;
       return;
     }
@@ -1847,15 +2074,16 @@
       const painAlert = Array.isArray(item.joints) && item.joints.some((j) => j !== '無不適')
         ? `<span class="status-chip error">注意：${escapeHtml(item.joints.join('、'))}</span>`
         : '';
+      const volLabel = item.volumeType === 'external' ? '外加重量總量' : '訓練容量';
       return `<div class="well" style="display:grid; gap:6px;">
         <div class="panel-header">
           <span style="font-weight:700;">${escapeHtml(item.date)} · ${escapeHtml(item.goalName)}</span>
           <div class="action-row">
             <span class="status-chip sage">體感 ${item.rating || 5}/5</span>
-            <span class="status-chip cyan">R:${item.readiness}</span>
+            <span class="status-chip cyan">R:${item.readiness ?? '—'}</span>
           </div>
         </div>
-        <div class="data-label">完成 ${item.doneSets} 組 · 累積容量 ${(item.totalVolume || 0).toLocaleString()} kg</div>
+        <div class="data-label">完成 ${item.doneSets} 組 · ${volLabel} ${(item.totalVolume || 0).toLocaleString()} kg</div>
         <div style="font-size:0.84rem; color:var(--on-surface);">${escapeHtml(item.summary)}</div>
         ${painAlert}
         ${item.note ? `<div style="font-size:0.8125rem; color:var(--warning);">心得：${escapeHtml(item.note)}</div>` : ''}
@@ -1867,33 +2095,49 @@
   }
 
   /* ============================================================
-     14. NUTRITION, QUICK TAIWAN FOODS, HYDRATION & DAILY LOG
+     13. MIFFLIN-ST JEOR NUTRITION & MULTI-DATE MEAL LOGGER
      ============================================================ */
-  function calcBMR() {
+  function calcNutritionTargets() {
     const n = appState.nutrition;
-    if (n.sex === 'female') {
-      return Math.round(661 + 9.6 * n.weight + 1.72 * n.height - 4.7 * n.age);
-    }
-    return Math.round(67 + 13.73 * n.weight + 5 * n.height - 6.9 * n.age);
+    const bmr = Math.round(10 * n.weight + 6.25 * n.height - 5 * n.age + (n.sex === 'female' ? -161 : 5));
+    const activity = Number(n.activity) || 1.4;
+    const tdee = Math.round(bmr * activity);
+    const goalObj = DATA.GOALS[appState.goal];
+    const targetKcal = Math.max(bmr, tdee + (Number(goalObj.kcalDelta) || 0));
+    const targetProtein = Math.round(n.weight * goalObj.proteinPerKg);
+    const targetWater = Math.round(n.weight * 35);
+    return { bmr, tdee, targetKcal, targetProtein, targetWater };
   }
 
-  function calcNutritionTargets() {
-    const bmr = calcBMR();
-    const tdee = Math.round(bmr / 0.7);
-    const goalObj = DATA.GOALS[appState.goal];
-    const targetKcal = goalObj.kcalDelta === 'BMR' ? bmr : tdee + (Number(goalObj.kcalDelta) || 0);
-    const targetProtein = Math.round(appState.nutrition.weight * goalObj.proteinPerKg);
-    const targetWater = Math.round(appState.nutrition.weight * 35);
-    return { bmr, tdee, targetKcal, targetProtein, targetWater };
+  function selectMealDate(date) {
+    if (!isValidDateStr(date)) return renderNutritionTab();
+    syncMealDates();
+    selectedMealDate = date === appState.mealDate ? null : date;
+    renderNutritionTab();
+  }
+
+  function mealsForDate(create = false) {
+    syncMealDates();
+    if (!selectedMealDate || selectedMealDate === appState.mealDate) {
+      return appState.nutrition.meals;
+    }
+    if (appState.mealHistory[selectedMealDate]) {
+      return appState.mealHistory[selectedMealDate];
+    }
+    const blank = createDefaultMeals();
+    if (create) appState.mealHistory[selectedMealDate] = blank;
+    return blank;
   }
 
   function updateNutrition() {
     const getVal = (id, def) => document.getElementById(id)?.value ?? def;
     appState.nutrition.sex = getVal('nutri-sex', 'male');
-    appState.nutrition.age = Math.min(85, Math.max(15, Number(getVal('nutri-age', 29)) || 29));
-    appState.nutrition.height = Math.min(220, Math.max(135, Number(getVal('nutri-height', 175)) || 175));
-    appState.nutrition.weight = Math.min(180, Math.max(35, Number(getVal('nutri-weight', 72)) || 72));
+    appState.nutrition.age = Math.round(clamp(getVal('nutri-age', 29) || appState.nutrition.age, 19, 85));
+    appState.nutrition.activity = Number(getVal('nutri-activity', 1.4)) || 1.4;
+    appState.nutrition.height = clamp(getVal('nutri-height', 175) || appState.nutrition.height, 135, 220);
+    appState.nutrition.weight = clamp(getVal('nutri-weight', 72) || appState.nutrition.weight, 35, 180);
     appState.oneRM.bodyweight = appState.nutrition.weight;
+    syncControlsFromState(true);
     renderNutritionTab();
     persistState();
   }
@@ -1907,10 +2151,11 @@
   function addQuickFood(idx) {
     const item = DATA.QUICK_FOOD_ITEMS[idx];
     if (!item) return;
-    const bucket = appState.nutrition.meals[item.meal] || { kcal: 0, protein: 0 };
-    bucket.kcal = (bucket.kcal || 0) + item.kcal;
-    bucket.protein = (bucket.protein || 0) + item.p;
-    appState.nutrition.meals[item.meal] = bucket;
+    const meals = mealsForDate(true);
+    const bucket = meals[item.meal] || { kcal: 0, protein: 0 };
+    bucket.kcal = clamp((bucket.kcal || 0) + item.kcal, 0, 4000);
+    bucket.protein = clamp((bucket.protein || 0) + item.p, 0, 400);
+    meals[item.meal] = bucket;
     renderNutritionTab();
     persistState();
     showToast(`${item.label} (${item.kcal}kcal / ${item.p}g 蛋白質)`);
@@ -1923,14 +2168,14 @@
   }
 
   function saveDailyNutritionSnapshot() {
-    const today = getTodayStr();
-    const m = appState.nutrition.meals;
+    const targetDate = selectedMealDate || appState.mealDate || getTodayStr();
+    const m = mealsForDate();
     const sumKcal = (m.breakfast.kcal || 0) + (m.lunch.kcal || 0) + (m.dinner.kcal || 0) + (m.peri.kcal || 0);
     const sumPro = (m.breakfast.protein || 0) + (m.lunch.protein || 0) + (m.dinner.protein || 0) + (m.peri.protein || 0);
 
-    const existingIdx = appState.nutritionHistory.findIndex((x) => x.date === today);
+    const existingIdx = appState.nutritionHistory.findIndex((x) => x.date === targetDate);
     const entry = {
-      date: today,
+      date: targetDate,
       weight: appState.nutrition.weight,
       kcal: sumKcal,
       protein: sumPro,
@@ -1938,14 +2183,19 @@
     };
     if (existingIdx >= 0) appState.nutritionHistory[existingIdx] = entry;
     else appState.nutritionHistory.push(entry);
+    appState.nutritionHistory.sort((a, b) => a.date.localeCompare(b.date));
 
     renderNutritionTab();
     renderPeriodizationAndHistory();
     persistState();
-    showToast(`已保存 ${today} 體重 (${entry.weight}kg) 與營養紀錄`);
+    showToast(`已保存 ${targetDate} 體重 (${entry.weight}kg) 與飲食紀錄`);
   }
 
   function renderNutritionTab() {
+    syncMealDates();
+    const dateInput = document.getElementById('meal-date');
+    if (dateInput) dateInput.value = selectedMealDate || appState.mealDate;
+
     const targets = calcNutritionTargets();
     const goalObj = DATA.GOALS[appState.goal];
     const setTxt = (id, txt) => {
@@ -1982,7 +2232,7 @@
       ).join('');
     }
 
-    const meals = appState.nutrition.meals;
+    const meals = mealsForDate();
     const mealDefs = [
       { key: 'breakfast', label: '早餐實攝' },
       { key: 'lunch', label: '午餐實攝' },
@@ -2011,17 +2261,17 @@
   }
 
   function updateMealIntake(mealKey, field, val) {
-    if (!appState.nutrition.meals[mealKey]) {
-      appState.nutrition.meals[mealKey] = { kcal: 0, protein: 0 };
-    }
-    appState.nutrition.meals[mealKey][field] = Math.max(0, Number(val) || 0);
+    if (val === '' || !Number.isFinite(Number(val))) return;
+    const meals = mealsForDate(true);
+    if (!meals[mealKey]) meals[mealKey] = { kcal: 0, protein: 0 };
+    meals[mealKey][field] = clamp(val, 0, field === 'kcal' ? 4000 : 400);
     updateNutritionProgressBars();
     persistState();
   }
 
   function updateNutritionProgressBars() {
     const targets = calcNutritionTargets();
-    const m = appState.nutrition.meals;
+    const m = mealsForDate();
     const sumKcal = (m.breakfast.kcal || 0) + (m.lunch.kcal || 0) + (m.dinner.kcal || 0) + (m.peri.kcal || 0);
     const sumPro = (m.breakfast.protein || 0) + (m.lunch.protein || 0) + (m.dinner.protein || 0) + (m.peri.protein || 0);
     const water = appState.nutrition.waterMl || 0;
@@ -2049,18 +2299,22 @@
   }
 
   function applyRecommendedMeals() {
+    const meals = mealsForDate(true);
+    if (['breakfast', 'lunch', 'dinner'].some((k) => meals[k].kcal || meals[k].protein) &&
+      !confirm('以範例取代選定日期已填寫的三餐數值？')) {
+      return;
+    }
     const diet = DATA.DIET_MODES[appState.nutrition.dietMode] || DATA.DIET_MODES.fatloss;
     diet.meals.forEach((m) => {
-      appState.nutrition.meals[m.key] = { kcal: m.kcal, protein: m.p };
+      meals[m.key] = { kcal: m.kcal, protein: m.p };
     });
-    appState.nutrition.meals.peri = { kcal: 210, protein: 22 };
     renderNutritionTab();
     persistState();
-    showToast(`已帶入「${diet.name}」份量`);
+    showToast(`已套用「${diet.name}」至選定日期的攝取紀錄`);
   }
 
   /* ============================================================
-     15. LONG-TERM FEEDBACK HUB, AI UPDATE PROMPT & FULL BACKUP
+     14. FEEDBACK HUB, AI UPDATE PROMPT & UNIVERSAL v2 BACKUP
      ============================================================ */
   function openFeedbackQuickModal(prefillExercise) {
     const exInput = document.getElementById('fb-modal-ex');
@@ -2098,10 +2352,10 @@
     appState.feedbackLogs.push({
       id: Date.now(),
       date: getTodayStr(),
-      cat: cat,
-      priority: priority,
-      exName: exName,
-      content: content,
+      cat,
+      priority,
+      exName,
+      content,
       status: 'open'
     });
 
@@ -2189,7 +2443,6 @@
     const openFb = (appState.feedbackLogs || []).filter((f) => f.status === 'open');
     const recentWorkouts = appState.history.slice(-8);
 
-    // Aggregate joint discomfort & heavy/joint exercise feel tags
     const jointCounts = {};
     const feelAlerts = [];
     appState.history.forEach((h) => {
@@ -2237,7 +2490,7 @@
       }
     }
 
-    lines.push(``, `## 三、使用者自訂擴充動作（共 ${appState.userExercises.length} 項，可於下版補齊專屬精細 SVG 力線）`);
+    lines.push(``, `## 三、使用者自訂擴充動作（共 ${appState.userExercises.length} 項）`);
     if (appState.userExercises.length === 0) {
       lines.push(`- 尚無新增自訂動作`);
     } else {
@@ -2251,30 +2504,25 @@
       lines.push(`- 尚無訓練紀錄`);
     } else {
       recentWorkouts.forEach((w) => {
-        lines.push(`- [${w.date}] ${w.goalName}｜${w.doneSets}組｜容量 ${w.totalVolume}kg｜體感 ${w.rating || 5}/5｜${w.summary}${w.note ? `（筆記：${w.note}）` : ''}`);
+        lines.push(`- [${w.date}] ${w.goalName}｜${w.doneSets}組｜外加總量 ${w.totalVolume}kg｜體感 ${w.rating || 5}/5｜${w.summary}${w.note ? `（筆記：${w.note}）` : ''}`);
       });
     }
 
-    lines.push(``, `---`, `請根據以上真實長期使用數據與回饋清單，協助我升級下一版 FitFlow iPhone 17 App（保留 JSON 備份相容性）。`);
+    lines.push(``, `---`, `請根據以上真實長期使用數據與回饋清單，協助我升級下一版 FitFlow iPhone 17 App（保留 fitflow-backup v2 JSON 相容性）。`);
     return lines.join('\n');
   }
 
   async function shareOrDownloadFile(content, filename, mimeType) {
-    // 1. Try iOS native Web Share Sheet with File if triggered on mobile
     try {
       const file = new File([content], filename, { type: mimeType });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({
-          title: filename,
-          files: [file]
-        });
+        await navigator.share({ title: filename, files: [file] });
         return true;
       }
     } catch (err) {
       if (err && err.name === 'AbortError') return true;
     }
 
-    // 2. Standard Blob <a download> fallback
     try {
       const blob = new Blob([content], { type: `${mimeType};charset=utf-8` });
       const url = URL.createObjectURL(blob);
@@ -2286,7 +2534,7 @@
       setTimeout(() => {
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
-      }, 400);
+      }, 30000);
       return true;
     } catch (e) {
       return false;
@@ -2312,32 +2560,36 @@
     }
   }
 
+  function csvCell(value) {
+    const str = String(value ?? '');
+    const safe = typeof value === 'string' && /^\s*[=+@-]/.test(str) ? `'${str}` : str;
+    return `"${safe.replaceAll('"', '""')}"`;
+  }
+
   function exportLogs(fmt) {
     if (!appState.history || appState.history.length === 0) {
-      showToast('目前尚無訓練紀錄可匯出，請先儲存一次訓練');
+      showToast('目前尚無訓練紀錄可匯出');
       return;
     }
-    let content = '';
-    let filename = '';
-    let mime = 'text/plain';
+    const rows = appState.history.map((h) => [
+      h.date,
+      h.goalName,
+      h.readiness ?? '',
+      h.doneSets,
+      h.totalVolume,
+      h.volumeType === 'external' ? '外加重量' : '舊版容量',
+      h.rating || 5,
+      (h.joints || ['無不適']).join('/'),
+      h.summary,
+      h.note || ''
+    ]);
 
-    if (fmt === 'csv') {
-      mime = 'text/csv';
-      filename = `fitflow_logs_${getTodayStr()}.csv`;
-      const rows = ['\uFEFF日期,訓練目標,Readiness,完成組數,累積容量(kg),體感評分,關節不適,課表摘要,訓練筆記'];
-      appState.history.forEach((h) => {
-        const joints = (h.joints || ['無不適']).join('/');
-        const note = (h.note || '').replace(/"/g, '""');
-        const sum = (h.summary || '').replace(/"/g, '""');
-        rows.push(`"${h.date}","${h.goalName}",${h.readiness},${h.doneSets},${h.totalVolume},${h.rating || 5},"${joints}","${sum}","${note}"`);
-      });
-      content = rows.join('\n');
-    } else {
-      filename = `fitflow_logs_${getTodayStr()}.txt`;
-      content = appState.history.map((h) =>
-        `[${h.date}] 目標:${h.goalName} | R:${h.readiness} | 組數:${h.doneSets} | 容量:${h.totalVolume}kg | 體感:${h.rating || 5}/5\n動作:${h.summary}${h.note ? `\n筆記:${h.note}` : ''}`
-      ).join('\n\n');
-    }
+    const content = fmt === 'csv'
+      ? [['日期', '訓練目標', '準備度', '完成組數', '總量（kg）', '總量類型', '體感評分', '關節狀態', '課表明細', '訓練筆記'], ...rows]
+          .map((r) => r.map(csvCell).join(',')).join('\r\n')
+      : rows.map(([date, goal, readiness, sets, vol, kind, rating, joints, summary, note]) =>
+          `[${date}] ${goal}｜準備度 ${readiness || '—'}｜${sets} 組｜${kind} ${vol} kg｜體感 ${rating}/5｜關節 ${joints}\n${summary}${note ? `\n筆記：${note}` : ''}`
+        ).join('\n\n');
 
     const box = document.getElementById('export-preview-box');
     const ta = document.getElementById('export-textarea');
@@ -2345,7 +2597,11 @@
       box.style.display = 'grid';
       ta.value = content;
     }
-    shareOrDownloadFile(content, filename, mime);
+    shareOrDownloadFile(
+      (fmt === 'csv' ? '\uFEFF' : '') + content,
+      `fitflow_training_${getTodayStr()}.${fmt}`,
+      fmt === 'csv' ? 'text/csv' : 'text/plain'
+    );
     showToast(`已匯出 ${fmt.toUpperCase()} 訓練紀錄`);
   }
 
@@ -2360,10 +2616,14 @@
   }
 
   function exportFullBackupJSON() {
-    const payload = JSON.stringify(appState, null, 2);
-    const filename = `FitFlow_完整備份_${getTodayStr()}.json`;
-    shareOrDownloadFile(payload, filename, 'application/json');
-    showToast('已匯出 JSON 完整備份（可存至 iPhone 檔案 / iCloud）');
+    syncMealDates();
+    const payload = JSON.stringify({
+      format: 'fitflow-backup',
+      version: 2,
+      state: appState
+    }, null, 2);
+    shareOrDownloadFile(payload, `fitflow_backup_${getTodayStr()}.json`, 'application/json');
+    showToast('已匯出完整 JSON 備份（相容電腦版與 iPhone 版）');
   }
 
   function importFullBackupJSON(event) {
@@ -2373,17 +2633,27 @@
     reader.onload = async (ev) => {
       try {
         const parsed = JSON.parse(String(ev.target.result || ''));
-        if (!parsed || typeof parsed !== 'object' || !parsed.oneRM) {
-          showToast('備份檔案格式不正確');
+        const rawState = (parsed && parsed.format === 'fitflow-backup' && parsed.state)
+          ? parsed.state
+          : parsed;
+
+        if (!rawState || typeof rawState !== 'object' || !rawState.oneRM) {
+          showToast('無法讀取這份 FitFlow JSON 備份');
           return;
         }
-        appState = mergeState(createDefaultState(), parsed);
-        if (parsed.setLogs) appState.setLogs = parsed.setLogs;
-        if (parsed.exerciseMemos) appState.exerciseMemos = parsed.exerciseMemos;
+        const histCount = Array.isArray(rawState.history) ? rawState.history.length : 0;
+        if (!confirm(`這份備份包含 ${histCount} 筆訓練紀錄。確定以備份取代目前資料？`)) {
+          return;
+        }
+        appState = hydrateLoadedObject(rawState);
+        selectedMealDate = null;
+        simulatedTelemetry = null;
+        stopRestTimer();
+        syncMealDates();
         syncControlsFromState();
         renderAll();
         await persistState();
-        showToast(`成功還原備份！（含 ${appState.history.length} 筆訓練與 ${appState.feedbackLogs.length} 筆回饋）`);
+        showToast(`成功還原備份！（含 ${appState.history.length} 筆訓練紀錄）`);
       } catch (err) {
         showToast('解析備份 JSON 失敗，請確認檔案完整性');
       } finally {
@@ -2394,7 +2664,7 @@
   }
 
   /* ============================================================
-     16. iOS STANDALONE CHECK & APP INITIALIZATION
+     15. iOS STANDALONE CHECK, SERVICE WORKER & APP INIT
      ============================================================ */
   function updateInstallGuideStatus() {
     const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
@@ -2409,7 +2679,7 @@
     }
   }
 
-  function syncControlsFromState() {
+  function syncControlsFromState(skipTabSwitch) {
     const setVal = (id, val) => {
       const el = document.getElementById(id);
       if (el) el.value = val;
@@ -2426,16 +2696,20 @@
     setVal('nutri-age', appState.nutrition.age);
     setVal('nutri-height', appState.nutrition.height);
     setVal('nutri-weight', appState.nutrition.weight);
+    setVal('nutri-activity', appState.nutrition.activity || 1.4);
 
-    setVal('sl-bb', appState.telemetry.bodyBattery);
-    setVal('sl-hrv', appState.telemetry.hrv);
-    setVal('num-sleep', appState.telemetry.sleepHours);
-    setVal('num-rhr', appState.telemetry.rhr);
-    setVal('sl-doms', appState.telemetry.doms);
+    const t = currentTelemetry();
+    setVal('sl-bb', t.bodyBattery);
+    setVal('sl-hrv', t.hrv);
+    setVal('num-sleep', t.sleepHours);
+    setVal('num-rhr', t.rhr);
+    setVal('sl-doms', t.doms);
 
     applyDesktopFrameClass();
-    switchTelemetrySubTab(appState.telemetrySubTab || 'readiness');
-    switchTab(appState.activeTab || 'workout', true);
+    if (!skipTabSwitch) {
+      switchTelemetrySubTab(appState.telemetrySubTab || 'readiness');
+      switchTab(appState.activeTab || 'workout', true);
+    }
   }
 
   function renderAll() {
@@ -2475,7 +2749,7 @@
         await Promise.all(keys.map((k) => caches.delete(k)));
       }
       await persistState();
-      showToast('同步完成，正在載入最新版本（訓練紀錄完整保留）…');
+      showToast('同步完成，正在載入 v1.2 最新版本（訓練紀錄完整保留）…');
       setTimeout(() => window.location.reload(), 700);
     } catch (e) {
       window.location.reload();
@@ -2486,7 +2760,6 @@
     await loadPersistedState();
     checkDailyRollover();
 
-    // Support URL shortcut params (?tab=nutrition or ?action=feedback)
     const params = new URLSearchParams(window.location.search);
     const tabParam = params.get('tab');
     if (tabParam && ['workout', 'library', 'history', 'nutrition', 'telemetry'].includes(tabParam)) {
@@ -2501,13 +2774,21 @@
       openFeedbackQuickModal('');
     }
 
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Escape') return;
+      closeExerciseModal();
+      closePickerModal();
+      closeSaveWorkoutSheet();
+      closeCustomExerciseModal();
+      closeFeedbackQuickModal();
+    });
+
     window.addEventListener('resize', () => {
       if (appState.activeTab === 'history') renderHistoryTrendChart();
       if (appState.activeTab === 'telemetry' && appState.telemetrySubTab === 'readiness') renderTelemetryChart();
     });
   }
 
-  // Expose public API for inline handlers
   window.FitFlow = {
     switchTab,
     switchTelemetrySubTab,
@@ -2554,10 +2835,12 @@
     toggleModalPlay,
     toggleModalFault,
     toggleModalSpeed,
+    showPoseEndpoint,
     updateOneRM,
     updatePeriodization,
     setHistoryChartMode,
     deleteHistoryItem,
+    selectMealDate,
     updateNutrition,
     setDietMode,
     addQuickFood,
@@ -2569,6 +2852,7 @@
     syncTelemetryNumber,
     toggleAutoRegulate,
     applyTelemetryPreset,
+    clearTelemetryPreset,
     openFeedbackQuickModal,
     closeFeedbackQuickModal,
     updateFeedbackHint,

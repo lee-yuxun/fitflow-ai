@@ -1,11 +1,11 @@
 /* ============================================================
-   FitFlow AI — 核心知識庫與動作圖解資料庫 (iPhone 17 升級版)
-   完整保留原檔 30 項生物力學力線動作、6 大週期目標與 4 種科學飲食模式，
-   並擴充「自訂動作力線模板」、「台灣常見外食/超商單品快選」與「回饋分類」。
+   FitFlow AI — 核心知識庫、逆向運動學力線模型與營養資料庫 (v1.2.0)
+   同步本機最新升級版：31 項逆向運動學(IK)器材力線圖解、Mifflin-St Jeor 代謝模型、
+   計時活動度動作、自訂動作擴充與台灣外食快選。
    ============================================================ */
 
 window.FITFLOW_DATA = {
-  APP_VERSION: '1.1.0-iPhone17',
+  APP_VERSION: '1.2.0-iPhone17',
 
   CATEGORIES: [
     '全部',
@@ -48,39 +48,54 @@ window.FITFLOW_DATA = {
     { label: '+ 希臘優格 150g', kcal: 135, p: 14, meal: 'dinner' }
   ],
 
-  CATEGORY_POSE_TEMPLATES: {
-    '胸部': {
-      poseStart: { head:[38,76], sh:[54,78], el:[56,56], wr:[56,36], hip:[92,80], knee:[118,84], ank:[122,112], eq:'db', eqPos:[46,36,66,36], arrow:[56,42,60,72], muscle:[60,74,14,10,0] },
-      poseEnd:   { head:[38,76], sh:[54,78], el:[68,88], wr:[64,70], hip:[92,80], knee:[118,84], ank:[122,112], eq:'db', eqPos:[54,70,74,70], arrow:[60,72,56,42], muscle:[62,74,16,12,0], fault:{ joint:'el', dx:-12, dy:-14, label:'注意肩胛穩定與手肘角度' } }
-    },
-    '背部': {
-      poseStart: { head:[106,48], sh:[92,52], el:[92,72], wr:[92,94], hip:[56,58], knee:[72,90], ank:[84,118], eq:'db', eqPos:[84,94,100,94], arrow:[92,92,72,66], muscle:[74,56,16,10,0] },
-      poseEnd:   { head:[106,48], sh:[92,52], el:[66,48], wr:[72,66], hip:[56,58], knee:[72,90], ank:[84,118], eq:'db', eqPos:[64,66,80,66], arrow:[72,66,92,92], muscle:[74,56,18,12,0], fault:{ joint:'sh', dx:0, dy:-12, label:'避免聳肩或甩腰代償' } }
-    },
-    '下肢腿臀': {
-      poseStart: { head:[80,22], sh:[78,36], el:[76,52], wr:[78,66], hip:[78,66], knee:[80,92], ank:[80,118], eq:'barbell', eqPos:[66,36,92,36], arrow:[80,44,80,78], muscle:[78,80,12,18,0] },
-      poseEnd:   { head:[90,48], sh:[80,60], el:[76,72], wr:[78,64], hip:[58,90], knee:[94,90], ank:[80,118], eq:'barbell', eqPos:[68,60,94,60], arrow:[80,78,80,44], muscle:[70,88,17,12,-12], fault:{ joint:'knee', dx:-12, dy:8, label:'注意膝蓋對齊腳尖與骨盆中立' } }
-    },
-    '肩部': {
-      poseStart: { head:[80,22], sh:[78,36], el:[84,48], wr:[84,36], hip:[78,66], knee:[80,92], ank:[80,118], eq:'db', eqPos:[78,36,90,36], arrow:[84,34,80,12], muscle:[78,36,11,10,0] },
-      poseEnd:   { head:[80,22], sh:[78,36], el:[78,24], wr:[78,10], hip:[78,66], knee:[80,92], ank:[80,118], eq:'db', eqPos:[72,10,84,10], arrow:[78,12,84,34], muscle:[78,34,13,12,0], fault:{ joint:'sh', dx:0, dy:-10, label:'避免聳肩與腰椎過度反弓' } }
-    },
-    '手臂': {
-      poseStart: { head:[80,22], sh:[78,36], el:[80,54], wr:[82,72], hip:[78,66], knee:[80,92], ank:[80,118], eq:'db', eqPos:[76,72,88,72], arrow:[84,70,86,44], muscle:[82,46,8,12,0] },
-      poseEnd:   { head:[80,22], sh:[78,36], el:[82,54], wr:[88,36], hip:[78,66], knee:[80,92], ank:[80,118], eq:'db', eqPos:[82,36,94,36], arrow:[86,44,84,70], muscle:[84,44,10,12,0], fault:{ joint:'el', dx:12, dy:-8, label:'固定上臂避免前後擺盪' } }
-    },
-    '核心腹肌': {
-      poseStart: { head:[80,22], sh:[80,36], el:[84,50], wr:[90,46], hip:[78,66], knee:[82,92], ank:[80,118], eq:'cable', eqPos:[34,46,90,46], arrow:[90,46,112,46], muscle:[80,56,12,12,0] },
-      poseEnd:   { head:[80,22], sh:[80,36], el:[98,44], wr:[114,44], hip:[78,66], knee:[82,92], ank:[80,118], eq:'cable', eqPos:[34,44,114,44], arrow:[114,44,90,44], muscle:[80,56,14,13,0], fault:{ joint:'hip', dx:10, dy:6, label:'維持肋骨下壓與骨盆穩定' } }
-    },
-    '囚徒自重健身進階': {
-      poseStart: { head:[116,54], sh:[104,62], el:[104,84], wr:[104,108], hip:[68,78], knee:[44,92], ank:[24,108], eq:'bw', eqPos:[20,110,124,110], arrow:[104,64,104,96], muscle:[96,68,14,10,0] },
-      poseEnd:   { head:[118,84], sh:[104,90], el:[86,94], wr:[104,108], hip:[68,94], knee:[44,102], ank:[24,108], eq:'bw', eqPos:[20,110,124,110], arrow:[104,96,104,64], muscle:[96,90,15,10,0], fault:{ joint:'hip', dx:0, dy:14, label:'全身繃緊避免塌腰扭轉' } }
-    },
-    '關節活動度與筋膜修復': {
-      poseStart: { head:[104,76], sh:[88,82], el:[98,74], wr:[108,74], hip:[54,84], knee:[72,96], ank:[54,108], eq:'bw', eqPos:[32,110,124,110], arrow:[106,72,68,54], muscle:[84,78,14,10,0] },
-      poseEnd:   { head:[104,76], sh:[88,82], el:[70,58], wr:[56,48], hip:[54,84], knee:[72,96], ank:[54,108], eq:'bw', eqPos:[32,110,124,110], arrow:[68,54,106,72], muscle:[78,72,18,12,-20], fault:{ joint:'knee', dx:0, dy:-14, label:'深長腹式吐氣，不強壓關節' } }
-    }
+  BARBELL_LIFTS: [
+    'back_squat', 'front_squat', 'bench_press', 'rdl', 'conv_deadlift', 'ohp', 'barbell_row', 'barbell_curl'
+  ],
+
+  // Inverse-kinematics biomechanical constraints & apparatus descriptors
+  MODEL_DETAILS: {
+    back_squat: { rack: [0, -4], leg: [26, 26], ground: 118, lowering: true },
+    front_squat: { rack: [4, -3], leg: [26, 26], ground: 118, lowering: true },
+    rdl: { ground: 118, lowering: true, leg: [26, 26] },
+    conv_deadlift: { ground: 118, leg: [26, 26], phase: ['拉起槓鈴', '控制回到地面'] },
+    bulgarian_split_squat: { ground: 118, rearFoot: [48, 88], lowering: true },
+    leg_press: { seat: 'leg_press', lowering: true, track: 'ank' },
+    bench_press: { seat: 'bench', ground: 116, lowering: true, track: 'wr' },
+    incline_db_press: { seat: 'incline', ground: 120, lowering: true, track: 'wr' },
+    parallel_dips: { fixedGrip: 'dips', lowering: true, track: 'sh' },
+    cable_fly: { ground: 118, anchor: [35, 44], phase: ['向前合攏', '控制打開'] },
+    pull_up: { fixedGrip: 'hang', track: 'sh', phase: ['向上拉起', '控制下放'] },
+    lat_pulldown: { seat: 'pulldown', ground: 120, anchor: [76, 8], phase: ['向下拉至胸前', '控制上放'] },
+    barbell_row: { ground: 118, phase: ['向腹部拉槓', '控制下放'] },
+    one_arm_db_row: { seat: 'row', ground: 118, phase: ['肘部向後拉', '控制下放'] },
+    ohp: { ground: 118, phase: ['向上推舉', '控制下放'] },
+    arnold_press: { seat: 'seated', ground: 116, phase: ['轉腕向上推', '下放並轉腕'] },
+    lateral_raise: { ground: 118, mirrorArms: true, phase: ['側向抬臂', '控制下放'] },
+    face_pull: { ground: 118, anchor: [139, 34], phase: ['拉向臉部', '控制伸臂'] },
+    barbell_curl: { ground: 118, phase: ['屈肘上舉', '控制下放'] },
+    tricep_pushdown: { ground: 118, anchor: [104, 16], phase: ['伸肘下壓', '控制屈肘'] },
+    hammer_curl: { ground: 118, phase: ['屈肘上舉', '控制下放'] },
+    pallof_press: { ground: 118, anchor: [24, 46], phase: ['向前推直', '收回胸前'] },
+    hanging_leg_raise: { fixedGrip: 'hang', track: 'ank', phase: ['收腹抬腿', '控制放腿'] },
+    ab_wheel: { ground: 118, kneeSupport: true, phase: ['向前推出', '控制回收'] },
+    hspu_prison: { ground: 114, fixedGrip: 'floor', wall: 74, lowering: true, track: 'sh' },
+    pistol_squat: { ground: 118, freeLeg: [[83, 88], [112, 93]], lowering: true, track: 'hip' },
+    prison_bridge: { ground: 114, fixedGrip: 'floor', track: 'hip', phase: ['推地抬髖', '控制還原'] },
+    one_arm_pushup: { ground: 110, fixedGrip: 'floor', lowering: true, track: 'sh' },
+    thoracic_rotation: { ground: 110, phase: ['旋轉打開胸椎', '慢慢轉回'] },
+    hip_capsule_mob: { ground: 110, fixedGrip: 'floor', anchor: [19, 77], track: 'hip', phase: ['骨盆後移', '回到起點'] },
+    myofascial_roll: { ground: 110, seat: 'roller', track: 'hip', phase: ['緩慢向一側滾動', '緩慢滾回'] }
+  },
+
+  CATEGORY_TEMPLATE_MAP: {
+    '胸部': 'bench_press',
+    '背部': 'one_arm_db_row',
+    '下肢腿臀': 'back_squat',
+    '肩部': 'ohp',
+    '手臂': 'hammer_curl',
+    '核心腹肌': 'pallof_press',
+    '囚徒自重健身進階': 'one_arm_pushup',
+    '關節活動度與筋膜修復': 'thoracic_rotation'
   },
 
   EXERCISES: [
@@ -99,8 +114,8 @@ window.FITFLOW_DATA = {
       execution: '髖部與膝蓋同時啟動折疊下蹲，膝蓋朝腳尖方向外撐打開髖部空間；下蹲至髖關節低於膝蓋水平線後，雙腳如踩穿地板般垂直向上推起。',
       errors: '膝蓋內扣（外翻力矩傷半月板與ACL）、重心前移腳跟離地、底端出現「屁股眨眼」腰椎圓屈。',
       cues: '想像雙腳把地面向外「撕開」以啟動臀中肌；視線固定前方斜下方2公尺，維持胸椎挺直與肋骨下壓不外翻。',
-      poseStart: { head:[80,22], sh:[78,36], el:[66,46], wr:[64,34], hip:[78,66], knee:[80,92], ank:[80,118], eq:'barbell', eqPos:[60,34,96,34], arrow:[80,44,80,74], muscle:[78,80,12,18,0] },
-      poseEnd:   { head:[92,50], sh:[80,62], el:[68,72], wr:[68,60], hip:[58,92], knee:[94,90], ank:[80,118], eq:'barbell', eqPos:[64,60,96,60], arrow:[80,74,80,44], muscle:[68,90,18,12,-15], fault:{ joint:'knee', dx:-14, dy:8, label:'膝蓋內扣 / 腰椎代償' } }
+      poseStart: { head:[80,22], sh:[79,36], el:[65,46], wr:[71,32], hip:[80,66], knee:[80,92], ank:[80,118], eq:'barbell', eqPos:[60,34,96,34], arrow:[80,44,80,74], muscle:[78,80,12,18,0] },
+      poseEnd:   { head:[92,50], sh:[80,62], el:[67,72], wr:[72,59], hip:[64,94], knee:[92,92], ank:[80,118], eq:'barbell', eqPos:[64,60,96,60], arrow:[80,74,80,44], muscle:[68,90,18,12,-15], fault:{ joint:'knee', dx:-14, dy:8, label:'膝蓋內扣 / 腰椎代償' } }
     },
     {
       id: 'front_squat',
@@ -117,7 +132,7 @@ window.FITFLOW_DATA = {
       errors: '手肘下垂導致槓鈴前滑、上背駝背使胸椎崩潰、重心過度壓迫前腳掌。',
       cues: '想像用「手肘指向前方牆壁」來鎖定上背；雙膝順足弓方向前移，足跟與大拇趾球穩固踩地。',
       poseStart: { head:[80,22], sh:[80,36], el:[98,40], wr:[84,36], hip:[78,66], knee:[80,92], ank:[80,118], eq:'barbell', eqPos:[76,34,92,34], arrow:[82,44,82,74], muscle:[80,82,11,16,0] },
-      poseEnd:   { head:[84,48], sh:[82,60], el:[102,60], wr:[86,58], hip:[62,92], knee:[98,90], ank:[80,118], eq:'barbell', eqPos:[78,56,94,56], arrow:[82,74,82,44], muscle:[82,88,16,11,10], fault:{ joint:'el', dx:-14, dy:16, label:'手肘塌陷前傾' } }
+      poseEnd:   { head:[84,48], sh:[82,60], el:[102,60], wr:[86,58], hip:[69,94], knee:[94,93], ank:[80,118], eq:'barbell', eqPos:[78,56,94,56], arrow:[82,74,82,44], muscle:[82,88,16,11,10], fault:{ joint:'el', dx:-14, dy:16, label:'手肘塌陷前傾' } }
     },
     {
       id: 'rdl',
@@ -150,8 +165,8 @@ window.FITFLOW_DATA = {
       execution: '吸氣把槓鈴張力拉緊（Pull the slack out），雙腿如推地般蹬起，槓鈴貼小腿垂直上升；過膝後迅速夾臀向前推髖鎖定，避免過度後仰。',
       errors: '起槓臀部先飆高變成純腰拉、槓鈴偏離足中力線、頂端過度挺腰擠壓腰椎間盤。',
       cues: '想像用腋下夾緊兩顆橘子啟動背闊肌；先「用腿把地板踩下去」，再「用臀部撞向槓鈴」。',
-      poseStart: { head:[100,56], sh:[88,64], el:[88,82], wr:[88,104], hip:[56,78], knee:[84,94], ank:[80,118], eq:'barbell', eqPos:[74,104,102,104], arrow:[88,102,88,68], muscle:[68,82,15,12,-20] },
-      poseEnd:   { head:[80,22], sh:[78,36], el:[80,54], wr:[82,72], hip:[78,66], knee:[80,92], ank:[80,118], eq:'barbell', eqPos:[72,72,92,72], arrow:[82,72,82,102], muscle:[76,66,12,16,0], fault:{ joint:'hip', dx:-14, dy:-14, label:'屁股先起 / 槓離足中' } }
+      poseStart: { head:[100,56], sh:[88,64], el:[87,86], wr:[86,111], hip:[62,78], knee:[86,94], ank:[80,118], eq:'barbell', eqPos:[74,104,102,104], arrow:[88,102,88,68], muscle:[68,82,15,12,-20] },
+      poseEnd:   { head:[80,22], sh:[80,36], el:[83,59], wr:[86,83], hip:[80,66], knee:[80,92], ank:[80,118], eq:'barbell', eqPos:[72,72,92,72], arrow:[82,72,82,102], muscle:[76,66,12,16,0], fault:{ joint:'hip', dx:-14, dy:-14, label:'屁股先起 / 槓離足中' } }
     },
     {
       id: 'bulgarian_split_squat',
@@ -413,7 +428,7 @@ window.FITFLOW_DATA = {
       execution: '保持手肘定在肋骨兩側不前移，僅彎曲肘關節將槓鈴舉至胸前，頂峰收縮1秒後用3秒慢速下放至完全伸直。',
       errors: '下背甩動借力、手肘大幅向前擺動讓前三角肌接手、沒有完全下放。',
       cues: '想像手肘被螺絲鎖在髖骨上方；手腕保持平直不要向內勾捲。',
-      poseStart: { head:[80,22], sh:[78,36], el:[80,54], wr:[82,72], hip:[78,66], knee:[80,92], ank:[80,118], eq:'barbell', eqPos:[74,72,90,72], arrow:[84,70,86,44], muscle:[82,46,7,12,0] },
+      poseStart: { head:[80,22], sh:[80,36], el:[83,59], wr:[86,83], hip:[80,66], knee:[80,92], ank:[80,118], eq:'barbell', eqPos:[74,72,90,72], arrow:[84,70,86,44], muscle:[82,46,7,12,0] },
       poseEnd:   { head:[80,22], sh:[78,36], el:[82,54], wr:[88,36], hip:[78,66], knee:[80,92], ank:[80,118], eq:'barbell', eqPos:[80,36,96,36], arrow:[86,44,84,70], muscle:[84,44,10,12,0], fault:{ joint:'sh', dx:-12, dy:-4, label:'甩腰借力代償' } }
     },
     {
@@ -447,7 +462,7 @@ window.FITFLOW_DATA = {
       execution: '大拇指領先垂直向上彎舉至肩前，不旋轉前臂，頂端停頓1秒後控制下放。',
       errors: '手腕過度彎曲折腕、身體左右搖晃代償。',
       cues: '保持「拿著鐵鎚敲釘子」的中立握法，能最有效強化手肘穩定度與前臂線條。',
-      poseStart: { head:[80,22], sh:[78,36], el:[80,54], wr:[82,72], hip:[78,66], knee:[80,92], ank:[80,118], eq:'db', eqPos:[78,72,86,72], arrow:[84,70,86,44], muscle:[84,56,7,14,0] },
+      poseStart: { head:[80,22], sh:[80,36], el:[83,59], wr:[86,83], hip:[80,66], knee:[80,92], ank:[80,118], eq:'db', eqPos:[78,72,86,72], arrow:[84,70,86,44], muscle:[84,56,7,14,0] },
       poseEnd:   { head:[80,22], sh:[78,36], el:[82,54], wr:[88,36], hip:[78,66], knee:[80,92], ank:[80,118], eq:'db', eqPos:[84,36,92,36], arrow:[86,44,84,70], muscle:[86,48,10,15,0], fault:{ joint:'el', dx:12, dy:-8, label:'手肘前飛借力' } }
     },
 
@@ -520,7 +535,7 @@ window.FITFLOW_DATA = {
       errors: '快速下落扭傷頸椎、手指代償未用手掌發力、腰部過度反弓成「蠍子倒立」。',
       cues: '用「手掌根推起身體」而非只靠手指；先榨乾牆壁靠牆倒立與標準倒立撐半年基礎，再挑戰單臂半倒立撐。',
       poseStart: { head:[78,94], sh:[78,82], el:[78,96], wr:[78,114], hip:[78,50], knee:[78,30], ank:[78,12], eq:'bw', eqPos:[52,114,104,114], arrow:[78,56,78,86], muscle:[78,82,12,10,0] },
-      poseEnd:   { head:[78,108], sh:[78,98], el:[60,100], wr:[78,114], hip:[78,66], knee:[78,44], ank:[78,24], eq:'bw', eqPos:[52,114,104,114], arrow:[78,86,78,56], muscle:[78,96,14,10,0], fault:{ joint:'hip', dx:16, dy:4, label:'塌腰蠍子倒立 / 自由落體' } }
+      poseEnd:   { head:[78,108], sh:[78,98], el:[62,104], wr:[78,114], hip:[78,66], knee:[78,44], ank:[78,24], eq:'bw', eqPos:[52,114,104,114], arrow:[78,86,78,56], muscle:[78,96,14,10,0], fault:{ joint:'hip', dx:16, dy:4, label:'塌腰蠍子倒立 / 自由落體' } }
     },
     {
       id: 'pistol_squat',
@@ -600,6 +615,7 @@ window.FITFLOW_DATA = {
       muscles: '髖關節後囊、內收肌群、梨狀肌',
       oneRMKey: 'bodyweight',
       oneRMFactor: 0.0,
+      seconds: 60,
       tempo: '2-3-2-0',
       breathing: '深吸氣擴張骨盆底，吐氣時主動放鬆髖窩深層緊繃',
       setup: '將彈力帶套於單側大腿最靠近鼠蹊部根部（若無彈力帶可做側向弓箭步「內收肌振彈伸展」），雙手撐地呈四足或高弓箭步。',
@@ -617,6 +633,7 @@ window.FITFLOW_DATA = {
       muscles: '大腿前後側、闊筋膜張肌、胸背肌筋膜',
       oneRMKey: 'bodyweight',
       oneRMFactor: 0.0,
+      seconds: 60,
       tempo: '緩慢滑動 / 賽前快滾活化',
       breathing: '遇到緊繃激痛點停留，搭配3次深長腹式吐氣放鬆',
       setup: '將泡棉滾筒置於大腿前側、膕繩肌或背闊肌下方，雙手或前臂撐地控制身體下壓重量。',
@@ -646,7 +663,7 @@ window.FITFLOW_DATA = {
       sets: 3,
       reps: '10–15 次',
       rest: 60,
-      kcalDelta: 'BMR',
+      kcalDelta: -300,
       proteinPerKg: 2.0,
       tag: '70% 1RM · 高代謝密度 · 休60s',
       exercises: ['rdl', 'incline_db_press', 'lat_pulldown', 'bulgarian_split_squat', 'hanging_leg_raise']
@@ -705,7 +722,7 @@ window.FITFLOW_DATA = {
 
   DIET_MODES: {
     fatloss: {
-      name: '減脂基代七分飽餐',
+      name: '減脂餐範例',
       timing: '訓練前 60 分鐘：地瓜 120g + 黑咖啡；訓練後 30 分鐘內：無糖豆漿 300ml + 水煮蛋 2 顆（避免純極端水煮斷碳導致基礎代謝崩跌）。',
       meals: [
         { key: 'breakfast', title: '早餐（均衡啟動代謝）', foods: '全脂鮮奶 250ml + 水煮蛋 1 顆 + 蒸地瓜 120g（約 1.5 份粗糧，取代極端 7 蛋白餐）', kcal: 410, p: 21, c: 46, f: 14 },

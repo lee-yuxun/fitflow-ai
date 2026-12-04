@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="FitFlow AI">
   <meta name="format-detection" content="telephone=no">
-  <title>FitFlow AI 智能體能與營養教練 (iPhone 17 專屬版)</title>
+  <title>FitFlow AI 智能體能與營養教練 (iPhone 17 專屬版 v1.2)</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
@@ -18,7 +18,7 @@
 <body class="iphone17-frame-mode">
   <!-- Desktop Only: iPhone 17 Bezel Preview Bar -->
   <div class="desktop-preview-bar">
-    <span>📱 <strong>iPhone 17 (402×874 pt · 動態島安全區)</strong> 模擬預覽模式</span>
+    <span>📱 <strong>iPhone 17 (402×874 pt · 動態島安全區 · v1.2 IK力線升級版)</strong></span>
     <button type="button" class="btn btn-sm" id="toggle-frame-btn" onclick="FitFlow.toggleDesktopFrame()">切換全寬檢視</button>
     <span class="status-chip sage" id="storage-status-chip">本機雙層儲存啟用</span>
   </div>
@@ -33,7 +33,7 @@
       <div class="header-top">
         <div>
           <h1 class="app-title">FitFlow AI 智能教練</h1>
-          <p class="app-subtitle" id="header-cycle-info">W5/12 · 檢驗倒數 21 天 · 累積 0 練</p>
+          <p class="app-subtitle" id="header-cycle-info">第 5 週 / 12 週大週期 · 下次檢驗：第 8 週</p>
         </div>
         <div class="header-actions">
           <button type="button" class="feedback-quick-pill" onclick="FitFlow.openFeedbackQuickModal('')" title="隨時記錄使用回饋以便後續更新">
@@ -54,7 +54,7 @@
         <div class="panel">
           <div class="panel-header">
             <div>
-              <div class="data-label">GARMIN / APPLE HEALTHKIT 自動調節</div>
+              <div class="data-label">準備度估計與課表自動調節</div>
               <h2 class="subhead" id="reg-status-title">生理準備度極佳 — 執行 100% 課表容量</h2>
             </div>
             <span class="status-chip sage" id="reg-status-chip">100% 正常執行</span>
@@ -124,7 +124,7 @@
               <span class="metric-val" id="today-sets-done">0 / 0</span>
             </div>
             <div class="metric-tile">
-              <span class="data-label">累積訓練容量</span>
+              <span class="data-label">外加重量總量</span>
               <span class="metric-val" id="today-volume-val">0 kg</span>
             </div>
             <div class="metric-tile">
@@ -132,6 +132,7 @@
               <button type="button" class="btn btn-sm btn-primary" onclick="FitFlow.startRestTimer(90)">啟動 90s</button>
             </div>
           </div>
+          <span class="data-label" id="session-date"></span>
           <button type="button" class="btn btn-primary" onclick="FitFlow.openSaveWorkoutSheet()">完成訓練並記錄今日體感與回饋</button>
         </div>
       </section>
@@ -142,7 +143,7 @@
           <div class="panel-header">
             <div>
               <h2 class="section-title">全能動作圖解資料庫</h2>
-              <p class="data-label" id="library-count-label" style="margin:2px 0 0;">收錄 30 項完整動作 · 含起始/終點力線圖與錯誤糾正</p>
+              <p class="data-label" id="library-count-label" style="margin:2px 0 0;">收錄 31 項動作 · 含器材逆向運動學力線與常見錯誤標記</p>
             </div>
             <button type="button" class="btn btn-sm btn-primary" onclick="FitFlow.openCustomExerciseModal()">+ 新增自訂動作</button>
           </div>
@@ -176,8 +177,8 @@
               <span class="metric-val" id="cycle-week-display">W5 / 12</span>
             </div>
             <div class="metric-tile">
-              <span class="data-label">檢驗日倒數</span>
-              <span class="metric-val" id="cycle-countdown-display">21 天</span>
+              <span class="data-label">下次檢驗週</span>
+              <span class="metric-val" id="cycle-countdown-display">第 8 週</span>
             </div>
             <div class="metric-tile">
               <span class="data-label">週期進度</span>
@@ -198,7 +199,7 @@
             </div>
             <div class="field-group">
               <label class="field-label" for="input-current-week">目前執行第幾週</label>
-              <input type="number" inputmode="numeric" id="input-current-week" class="input-ctrl" min="1" max="12" value="5" oninput="FitFlow.updatePeriodization()">
+              <input type="number" inputmode="numeric" id="input-current-week" class="input-ctrl" min="1" max="12" value="5" onchange="FitFlow.updatePeriodization()">
             </div>
           </div>
         </div>
@@ -206,9 +207,9 @@
         <!-- Long-term Trend Chart (Offline Native Retina Canvas) -->
         <div class="panel">
           <div class="panel-header">
-            <h2 class="subhead">長期訓練容量與體重曲線</h2>
+            <h2 class="subhead">長期訓練總量與體重曲線</h2>
             <div class="action-row">
-              <button type="button" class="filter-chip active" data-hchart="volume" onclick="FitFlow.setHistoryChartMode('volume')">訓練容量</button>
+              <button type="button" class="filter-chip active" data-hchart="volume" onclick="FitFlow.setHistoryChartMode('volume')">外加重量總量</button>
               <button type="button" class="filter-chip" data-hchart="weight" onclick="FitFlow.setHistoryChartMode('weight')">體重變化</button>
             </div>
           </div>
@@ -227,21 +228,21 @@
           <div class="form-row">
             <div class="field-group">
               <label class="field-label" for="rm-squat">槓鈴背蹲 1RM</label>
-              <input type="number" inputmode="decimal" id="rm-squat" class="input-ctrl" min="20" max="400" step="2.5" value="120" oninput="FitFlow.updateOneRM()">
+              <input type="number" inputmode="decimal" id="rm-squat" class="input-ctrl" min="20" max="400" step="2.5" value="120" onchange="FitFlow.updateOneRM()">
             </div>
             <div class="field-group">
               <label class="field-label" for="rm-bench">槓鈴臥推 1RM</label>
-              <input type="number" inputmode="decimal" id="rm-bench" class="input-ctrl" min="20" max="300" step="2.5" value="90" oninput="FitFlow.updateOneRM()">
+              <input type="number" inputmode="decimal" id="rm-bench" class="input-ctrl" min="20" max="300" step="2.5" value="90" onchange="FitFlow.updateOneRM()">
             </div>
           </div>
           <div class="form-row">
             <div class="field-group">
               <label class="field-label" for="rm-deadlift">傳統硬舉 1RM</label>
-              <input type="number" inputmode="decimal" id="rm-deadlift" class="input-ctrl" min="20" max="450" step="2.5" value="145" oninput="FitFlow.updateOneRM()">
+              <input type="number" inputmode="decimal" id="rm-deadlift" class="input-ctrl" min="20" max="450" step="2.5" value="145" onchange="FitFlow.updateOneRM()">
             </div>
             <div class="field-group">
               <label class="field-label" for="rm-ohp">槓鈴肩推 1RM</label>
-              <input type="number" inputmode="decimal" id="rm-ohp" class="input-ctrl" min="15" max="200" step="2.5" value="60" oninput="FitFlow.updateOneRM()">
+              <input type="number" inputmode="decimal" id="rm-ohp" class="input-ctrl" min="15" max="200" step="2.5" value="60" onchange="FitFlow.updateOneRM()">
             </div>
           </div>
           <div class="well">
@@ -252,17 +253,18 @@
         <!-- History Logs & Export -->
         <div class="panel">
           <div class="panel-header">
-            <h2 class="subhead">歷史訓練日誌與報表匯出</h2>
+            <h2 class="subhead">歷史訓練日誌與數據匯出</h2>
             <div class="action-row">
               <button type="button" class="btn btn-sm" onclick="FitFlow.exportLogs('csv')">匯出 CSV</button>
               <button type="button" class="btn btn-sm" onclick="FitFlow.exportLogs('txt')">匯出純文字</button>
+              <button type="button" class="btn btn-sm" onclick="FitFlow.exportFullBackupJSON()">備份全部資料</button>
             </div>
           </div>
           <div id="history-list" style="display:grid; gap:var(--space-sm);"></div>
           <div id="export-preview-box" class="well" style="display:none; gap:6px;">
             <div class="panel-header">
               <span class="data-label">匯出內容預覽</span>
-              <button type="button" class="btn btn-sm" onclick="FitFlow.copyTextareaById('export-textarea')">複製文字</button>
+              <button type="button" class="btn btn-sm" onclick="FitFlow.copyTextareaById('export-textarea')">複製內容</button>
             </div>
             <textarea id="export-textarea" class="textarea-ctrl" rows="5" readonly style="font-family:var(--font-label); font-size:13px !important;"></textarea>
           </div>
@@ -271,11 +273,11 @@
 
       <!-- ==================== TAB 4: 三餐營養 ==================== -->
       <section id="tab-nutrition" class="tab-view" aria-label="三餐營養">
-        <!-- BMR & Daily Target Calculator -->
+        <!-- Mifflin-St Jeor BMR & TDEE Calculator -->
         <div class="panel">
           <div class="panel-header">
             <div>
-              <div class="data-label">METABOLIC ANCHORING · 基礎代謝減肥法與增肌盈餘</div>
+              <div class="data-label">METABOLIC ANCHORING · Mifflin–St Jeor 代謝模型</div>
               <h2 class="section-title">個人化熱量與三大營養素計算</h2>
             </div>
             <span class="status-chip cyan" id="nutri-goal-badge">增肌目標</span>
@@ -285,59 +287,60 @@
             <div class="field-group">
               <label class="field-label" for="nutri-sex">生理性別</label>
               <select id="nutri-sex" class="select-ctrl" onchange="FitFlow.updateNutrition()">
-                <option value="male">男性 (67 + 13.73W + 5H - 6.9A)</option>
-                <option value="female">女性 (661 + 9.6W + 1.72H - 4.7A)</option>
+                <option value="male">男性 (10W + 6.25H - 5A + 5)</option>
+                <option value="female">女性 (10W + 6.25H - 5A - 161)</option>
               </select>
             </div>
             <div class="field-group">
               <label class="field-label" for="nutri-age">年齡 (歲)</label>
-              <input type="number" inputmode="numeric" id="nutri-age" class="input-ctrl" min="15" max="85" value="29" oninput="FitFlow.updateNutrition()">
+              <input type="number" inputmode="numeric" id="nutri-age" class="input-ctrl" min="19" max="85" value="29" onchange="FitFlow.updateNutrition()">
             </div>
           </div>
           <div class="form-row">
             <div class="field-group">
               <label class="field-label" for="nutri-height">身高 (cm)</label>
-              <input type="number" inputmode="decimal" id="nutri-height" class="input-ctrl" min="135" max="220" value="175" oninput="FitFlow.updateNutrition()">
+              <input type="number" inputmode="decimal" id="nutri-height" class="input-ctrl" min="135" max="220" value="175" onchange="FitFlow.updateNutrition()">
             </div>
             <div class="field-group">
               <label class="field-label" for="nutri-weight">今日體重 (kg)</label>
-              <input type="number" inputmode="decimal" id="nutri-weight" class="input-ctrl" min="35" max="180" step="0.1" value="72" oninput="FitFlow.updateNutrition()">
+              <input type="number" inputmode="decimal" id="nutri-weight" class="input-ctrl" min="35" max="180" step="0.5" value="72" onchange="FitFlow.updateNutrition()">
             </div>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="nutri-activity">日常活動量係數</label>
+            <select class="select-ctrl" id="nutri-activity" onchange="FitFlow.updateNutrition()">
+              <option value="1.2">久坐 (1.2)</option>
+              <option value="1.4" selected>輕度活動 (1.4)</option>
+              <option value="1.6">中度活動 (1.6)</option>
+              <option value="1.8">高度活動 (1.8)</option>
+            </select>
           </div>
 
           <div class="metric-row">
             <div class="metric-tile">
               <span class="data-label">基礎代謝 BMR</span>
-              <span class="metric-val" id="bmr-val">1730 kcal</span>
+              <span class="metric-val" id="bmr-val">1681 kcal</span>
             </div>
             <div class="metric-tile">
-              <span class="data-label">總消耗 TDEE</span>
-              <span class="metric-val" id="tdee-val">2471 kcal</span>
+              <span class="data-label">推估總消耗 TDEE</span>
+              <span class="metric-val" id="tdee-val">2353 kcal</span>
             </div>
             <div class="metric-tile">
-              <span class="data-label">今日建議攝取</span>
-              <span class="metric-val" id="target-kcal-val" style="color:var(--primary);">2771 kcal</span>
+              <span class="data-label">每日熱量目標</span>
+              <span class="metric-val" id="target-kcal-val" style="color:var(--primary);">2653 kcal</span>
             </div>
           </div>
 
-          <div>
-            <div class="data-label" style="margin-bottom:4px;">耗能拆解：BMR 70% · 活動與運動 20% · 食物熱效應 10%</div>
-            <div class="macro-bar" aria-label="耗能比例條">
-              <div class="macro-bmr" style="width:70%"></div>
-              <div class="macro-neat" style="width:20%"></div>
-              <div class="macro-tef" style="width:10%"></div>
-            </div>
-            <p class="data-label" style="margin:6px 0 0;">
-              每公斤肌肉 24hr 消耗 70 kcal，脂肪僅 4 kcal；減脂期攝取錨定 BMR（科學七分飽），避免極端節食崩跌代謝。
-            </p>
-          </div>
+          <p class="data-label" style="margin:2px 0 0;">
+            成人靜息消耗以 Mifflin–St Jeor 公式估算，每日總消耗依活動量係數推算；減脂期目標自動保底不低於 BMR，供飲食紀錄參考。
+          </p>
         </div>
 
         <!-- 4 Diet Modes -->
         <div class="panel">
           <h2 class="subhead">飲食模式與三餐食材份量推薦</h2>
           <div class="filter-scroll" role="tablist" aria-label="飲食模式選擇">
-            <button type="button" class="filter-chip active" data-diet="fatloss" onclick="FitFlow.setDietMode('fatloss')">減脂基代七分飽餐</button>
+            <button type="button" class="filter-chip active" data-diet="fatloss" onclick="FitFlow.setDietMode('fatloss')">減脂餐範例</button>
             <button type="button" class="filter-chip" data-diet="bulking" onclick="FitFlow.setDietMode('bulking')">高蛋白增肌餐</button>
             <button type="button" class="filter-chip" data-diet="convenience" onclick="FitFlow.setDietMode('convenience')">超商便利餐</button>
             <button type="button" class="filter-chip" data-diet="mediterranean" onclick="FitFlow.setDietMode('mediterranean')">地中海抗炎餐</button>
@@ -346,16 +349,21 @@
           <div id="diet-plan-cards" style="display:grid; gap:var(--space-sm);"></div>
 
           <div class="well">
-            <div class="data-label" style="color:var(--primary); margin-bottom:2px;">運動前後黃金營養時機</div>
+            <div class="data-label" style="color:var(--primary); margin-bottom:2px;">運動前後餐點範例</div>
             <div id="peri-workout-timing" style="font-size:0.875rem;"></div>
           </div>
         </div>
 
-        <!-- Actual Intake Logger, Quick Taiwan Foods & Hydration -->
+        <!-- Multi-date Meal Logger, Quick Taiwan Foods & Hydration -->
         <div class="panel">
           <div class="panel-header">
-            <h2 class="subhead">今日實際攝取與飲水登記</h2>
-            <button type="button" class="btn btn-sm" onclick="FitFlow.applyRecommendedMeals()">一鍵帶入推薦餐</button>
+            <h2 class="subhead">餐食攝取與飲水登記</h2>
+            <button type="button" class="btn btn-sm" onclick="FitFlow.applyRecommendedMeals()">帶入三餐範例</button>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="meal-date">選擇餐食紀錄日期（支援跨日查詢與補登）</label>
+            <input type="date" class="input-ctrl" id="meal-date" onchange="FitFlow.selectMealDate(this.value)">
           </div>
 
           <div>
@@ -367,7 +375,7 @@
             <div>
               <div class="panel-header">
                 <span class="data-label">總熱量達標進度</span>
-                <span class="mono-num data-label" id="kcal-progress-text">0 / 2771 kcal</span>
+                <span class="mono-num data-label" id="kcal-progress-text">0 / 2653 kcal</span>
               </div>
               <div class="progress-track">
                 <div class="progress-fill" id="kcal-progress-bar" style="width:0%"></div>
@@ -375,7 +383,7 @@
             </div>
             <div>
               <div class="panel-header">
-                <span class="data-label">蛋白質達標進度</span>
+                <span class="data-label">蛋白質攝取進度</span>
                 <span class="mono-num data-label" id="protein-progress-text">0 / 144 g</span>
               </div>
               <div class="progress-track">
@@ -400,7 +408,7 @@
 
           <div class="divider-line"></div>
           <div id="meal-logger-inputs" style="display:grid; gap:var(--space-sm);"></div>
-          <button type="button" class="btn btn-primary" onclick="FitFlow.saveDailyNutritionSnapshot()">儲存今日體重與飲食紀錄（寫入長期曲線）</button>
+          <button type="button" class="btn btn-primary" onclick="FitFlow.saveDailyNutritionSnapshot()">儲存選定日期體重與飲食快照（寫入曲線）</button>
         </div>
       </section>
 
@@ -408,7 +416,7 @@
       <section id="tab-telemetry" class="tab-view" aria-label="狀態與回饋">
         <!-- Segmented Switcher: Readiness vs Long-term Feedback & Backup -->
         <div class="segmented-ctrl">
-          <button type="button" class="seg-btn active" data-tel-sub="readiness" onclick="FitFlow.switchTelemetrySubTab('readiness')">生理準備度監測</button>
+          <button type="button" class="seg-btn active" data-tel-sub="readiness" onclick="FitFlow.switchTelemetrySubTab('readiness')">恢復數據登記</button>
           <button type="button" class="seg-btn" data-tel-sub="feedback" onclick="FitFlow.switchTelemetrySubTab('feedback')">迭代回饋與備份</button>
         </div>
 
@@ -417,32 +425,33 @@
           <div class="panel">
             <div class="panel-header">
               <div>
-                <div class="data-label">WEARABLE TELEMETRY · 穿戴裝置聯動</div>
-                <h2 class="section-title">Garmin &amp; Apple Health 準備度</h2>
+                <div class="data-label">可依穿戴裝置讀數手動輸入</div>
+                <h2 class="section-title">恢復數據手動登記</h2>
               </div>
               <span class="status-chip sage" id="telemetry-readiness-badge">86 / 100</span>
             </div>
 
             <div class="action-row">
-              <button type="button" class="btn btn-sm" onclick="FitFlow.applyTelemetryPreset('optimal')">極佳狀態</button>
-              <button type="button" class="btn btn-sm" onclick="FitFlow.applyTelemetryPreset('fatigued')">疲勞警戒</button>
-              <button type="button" class="btn btn-sm" onclick="FitFlow.applyTelemetryPreset('recovery')">急需修復</button>
+              <button type="button" class="btn btn-sm" onclick="FitFlow.applyTelemetryPreset('optimal')">模擬：極佳狀態</button>
+              <button type="button" class="btn btn-sm" onclick="FitFlow.applyTelemetryPreset('fatigued')">模擬：疲勞警戒</button>
+              <button type="button" class="btn btn-sm" onclick="FitFlow.applyTelemetryPreset('recovery')">模擬：低準備度</button>
+              <button type="button" class="btn btn-sm" onclick="FitFlow.clearTelemetryPreset()">結束模擬</button>
             </div>
 
-            <button type="button" class="check-item done" id="auto-reg-toggle" onclick="FitFlow.toggleAutoRegulate()">
+            <button type="button" class="check-item done" id="auto-reg-toggle" onclick="FitFlow.toggleAutoRegulate()" aria-pressed="true">
               <span class="check-box" id="auto-reg-box">✓</span>
               <div>
                 <div style="font-weight:600; font-size:0.9375rem;">啟用課表 AI 自我調節</div>
-                <div class="data-label">Readiness 50–74 自動降容量 20%；低於 50 切換為活動度修復</div>
+                <div class="data-label">Readiness 50–74 減少工作組；低於 50 切換活動度。開練後維持當次課表</div>
               </div>
             </button>
 
             <div class="field-group">
               <div class="panel-header">
-                <label class="field-label" for="sl-bb">Body Battery 身體電量</label>
+                <label class="field-label" for="sl-bb">Garmin Body Battery 身體電量</label>
                 <span class="mono-num data-label" id="val-bb">84 / 100</span>
               </div>
-              <input type="range" id="sl-bb" min="5" max="100" value="84" oninput="FitFlow.syncTelemetrySlider('bb', this.value)">
+              <input type="range" id="sl-bb" min="5" max="100" value="84" onchange="FitFlow.syncTelemetrySlider('bb', this.value)">
             </div>
 
             <div class="field-group">
@@ -450,17 +459,17 @@
                 <label class="field-label" for="sl-hrv">HRV 心率變異度 (基準 68 ms)</label>
                 <span class="mono-num data-label" id="val-hrv">72 ms</span>
               </div>
-              <input type="range" id="sl-hrv" min="20" max="120" value="72" oninput="FitFlow.syncTelemetrySlider('hrv', this.value)">
+              <input type="range" id="sl-hrv" min="20" max="120" value="72" onchange="FitFlow.syncTelemetrySlider('hrv', this.value)">
             </div>
 
             <div class="form-row">
               <div class="field-group">
-                <label class="field-label" for="num-sleep">睡眠總時長 (hr)</label>
-                <input type="number" inputmode="decimal" id="num-sleep" class="input-ctrl" min="3" max="12" step="0.1" value="7.6" oninput="FitFlow.syncTelemetryNumber('sleep', this.value)">
+                <label class="field-label" for="num-sleep">睡眠總時長 (小時)</label>
+                <input type="number" inputmode="decimal" id="num-sleep" class="input-ctrl" min="3" max="12" step="0.1" value="7.6" onchange="FitFlow.syncTelemetryNumber('sleep', this.value)">
               </div>
               <div class="field-group">
                 <label class="field-label" for="num-rhr">靜息心率 RHR (bpm)</label>
-                <input type="number" inputmode="numeric" id="num-rhr" class="input-ctrl" min="38" max="95" step="1" value="53" oninput="FitFlow.syncTelemetryNumber('rhr', this.value)">
+                <input type="number" inputmode="numeric" id="num-rhr" class="input-ctrl" min="38" max="95" step="1" value="53" onchange="FitFlow.syncTelemetryNumber('rhr', this.value)">
               </div>
             </div>
 
@@ -469,31 +478,21 @@
                 <label class="field-label" for="sl-doms">自覺肌肉痠痛度 DOMS (1–10)</label>
                 <span class="mono-num data-label" id="val-doms">3 / 10</span>
               </div>
-              <input type="range" id="sl-doms" min="1" max="10" value="3" oninput="FitFlow.syncTelemetrySlider('doms', this.value)">
+              <input type="range" id="sl-doms" min="1" max="10" value="3" onchange="FitFlow.syncTelemetrySlider('doms', this.value)">
             </div>
 
-            <div class="metric-row">
-              <div class="metric-tile">
-                <span class="data-label">深層睡眠 Deep</span>
-                <span class="metric-val" id="stage-deep">1h 45m</span>
-              </div>
-              <div class="metric-tile">
-                <span class="data-label">快速動眼 REM</span>
-                <span class="metric-val" id="stage-rem">1h 54m</span>
-              </div>
-              <div class="metric-tile">
-                <span class="data-label">淺層睡眠 Light</span>
-                <span class="metric-val" id="stage-light">3h 57m</span>
-              </div>
+            <div class="well" style="display:flex; justify-content:space-between; align-items:center;">
+              <span class="data-label">睡眠總時長換算</span>
+              <span class="metric-val" id="stage-duration">7 小時 36 分</span>
             </div>
           </div>
 
           <div class="panel">
             <div class="panel-header">
-              <h2 class="subhead">近期準備度與 HRV 趨勢</h2>
-              <span class="data-label">離線 Retina 圖表</span>
+              <h2 class="subhead">7 日準備度與 HRV 趨勢</h2>
+              <span class="data-label" id="telemetry-source">目前顯示預設值或上次輸入</span>
             </div>
-            <div class="chart-box">
+            <div class="chart-box" id="telemetryChartBox">
               <canvas id="telemetryChart"></canvas>
             </div>
           </div>
@@ -548,16 +547,16 @@
             </div>
           </div>
 
-          <!-- JSON Full Backup & Restore (Zero Data Loss Across Versions) -->
+          <!-- JSON Full Backup & Restore (Cross-Compatible with Desktop HTML v2) -->
           <div class="panel">
             <div class="panel-header">
               <div>
-                <div class="data-label">DATA VAULT · 跨版本永續備份與還原</div>
-                <h2 class="subhead">完整資料備份 (JSON) 與匯入</h2>
+                <div class="data-label">DATA VAULT · 跨版本永續備份與同步</div>
+                <h2 class="subhead">完整資料備份 (JSON) 與版本同步</h2>
               </div>
             </div>
             <p class="data-label" style="margin:0;">
-              建議每月或更新 App 版本前匯出一次 JSON 備份至 iPhone「檔案 / iCloud Drive」，換機或升級新版皆可 100% 完整還原所有紀錄。
+              與電腦單檔版 `fitflow-backup v2` 雙向相容！建議更新前後可匯出 JSON 至 iPhone「檔案 / iCloud Drive」，確保紀錄 100% 零遺失。
             </p>
             <div class="action-row">
               <button type="button" class="btn btn-amber" onclick="FitFlow.exportFullBackupJSON()">匯出完整 JSON 備份</button>
@@ -600,7 +599,7 @@
       </div>
     </div>
 
-    <!-- Bottom iPhone 17 Tab Bar (Inline Crisp SVGs - 100% Offline Ready) -->
+    <!-- Bottom iPhone 17 Tab Bar -->
     <nav class="tab-bar" role="tablist" aria-label="主導覽列">
       <button type="button" class="tab-btn active" data-tab="workout" onclick="FitFlow.switchTab('workout')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 6.5h11"/><path d="M6.5 17.5h11"/><path d="m3 21 18-18"/><path d="M14.4 14.4 9.6 9.6"/><path d="M18 2v4h4"/><path d="M2 18h4v4"/></svg>
@@ -626,7 +625,7 @@
     </nav>
   </div>
 
-  <!-- ==================== MODAL 1: 動作動態解析與個人備忘 ==================== -->
+  <!-- ==================== MODAL 1: 逆向運動學(IK)動作動態解析與個人備忘 ==================== -->
   <div id="exercise-modal" class="modal-backdrop" role="dialog" aria-modal="true" onclick="if(event.target===this)FitFlow.closeExerciseModal()">
     <div class="modal-sheet">
       <div class="panel-header">
@@ -638,14 +637,15 @@
       </div>
 
       <div class="well" style="display:grid; gap:8px;">
-        <div class="panel-header">
-          <span class="status-chip cyan" id="modal-anim-phase">起始姿勢 Setup</span>
-          <div class="action-row">
-            <button type="button" class="btn btn-sm" id="modal-fault-btn" onclick="FitFlow.toggleModalFault()">錯誤力線對照</button>
-            <button type="button" class="btn btn-sm btn-primary" id="modal-play-btn" onclick="FitFlow.toggleModalPlay()">暫停動畫</button>
-          </div>
+        <div class="action-row" role="group" aria-label="動作示範控制">
+          <button type="button" class="btn btn-sm" id="modal-fault-btn" onclick="FitFlow.toggleModalFault()">常見錯誤標記</button>
+          <button type="button" class="btn btn-sm" onclick="FitFlow.showPoseEndpoint()">切換起點／終點</button>
+          <button type="button" class="btn btn-sm btn-primary" id="modal-play-btn" onclick="FitFlow.toggleModalPlay()">暫停動畫</button>
         </div>
-        <div id="modal-svg-stage" style="display:flex; justify-content:center; align-items:center; min-height:190px;"></div>
+        <div>
+          <span class="status-chip cyan" id="modal-anim-phase">起始姿勢</span>
+        </div>
+        <div id="modal-svg-stage" class="exercise-demo-stage"></div>
         <div class="action-row" style="justify-content:space-between;">
           <span class="data-label" id="modal-muscles-label">主導肌群：—</span>
           <button type="button" class="btn btn-sm" id="modal-speed-btn" onclick="FitFlow.toggleModalSpeed()">速度：1.0x</button>
