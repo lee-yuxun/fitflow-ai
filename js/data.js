@@ -5,7 +5,7 @@
    ============================================================ */
 
 window.FITFLOW_DATA = {
-  APP_VERSION: '1.3.0-iPhone17',
+  APP_VERSION: '1.4.0-Cupertino',
 
   SPLIT_MODES: {
     ppl_cardio_7: {

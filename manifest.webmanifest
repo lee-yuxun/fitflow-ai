@@ -1,14 +1,14 @@
 {
-  "name": "FitFlow AI 智能教練 (iPhone 17 專屬版)",
-  "short_name": "FitFlow AI",
-  "description": "專為 iPhone 17 打造的長期體能訓練、30+ 生物力學動作圖庫、三餐營養與迭代回饋紀錄 App",
+  "name": "FitFlow 智能教練",
+  "short_name": "FitFlow",
+  "description": "專為 iPhone 17 打造的 Apple 風格體能訓練、生物力學動作圖庫、睡眠排課與營養紀錄 App",
   "lang": "zh-Hant-TW",
   "start_url": "./index.html?source=pwa",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0c1214",
-  "theme_color": "#0c1214",
+  "background_color": "#000000",
+  "theme_color": "#000000",
   "categories": ["health", "fitness", "lifestyle"],
   "icons": [
     {

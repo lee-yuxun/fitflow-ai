@@ -1,68 +1,72 @@
 :root {
   color-scheme: dark;
 
-  /* Aurora Mineral Dark Palette */
-  --background: #0c1214;
-  --surface-container-low: #111a1e;
-  --surface-container: #152024;
-  --surface-container-high: #1c2a30;
-  --surface-elevated: #22333b;
+  /* Apple iOS Dark Mode System Palette (Apple Fitness & Apple Health) */
+  --background: #000000;
+  --surface-container-low: #141416;
+  --surface-container: #1c1c1e;
+  --surface-container-high: #2c2c2e;
+  --surface-elevated: #3a3a3c;
 
-  --on-surface: #edf3f5;
-  --on-surface-variant: #94a8b0;
+  --on-surface: #ffffff;
+  --on-surface-variant: #8e8e93;
 
-  --outline: #38515c;
-  --outline-variant: #213138;
+  --outline: rgba(255, 255, 255, 0.14);
+  --outline-variant: rgba(255, 255, 255, 0.08);
 
-  --primary: #63c7d6;
-  --on-primary: #081214;
-  --primary-container: #163840;
-  --on-primary-container: #c7f0f7;
-  --secondary: #5d7882;
-  --tertiary: #87d69b;
-  --error: #f27474;
-  --on-error: #1a0606;
+  /* Apple Fitness & System Accents */
+  --primary: #30d158;              /* iOS Fitness Green */
+  --on-primary: #001a06;
+  --primary-container: rgba(48, 209, 88, 0.16);
+  --on-primary-container: #66ef88;
+  --ios-blue: #0a84ff;
+  --ios-cyan: #32ade6;
+  --ios-amber: #ff9f0a;
+  --ios-indigo: #5e5ce6;
+  --secondary: #8e8e93;
+  --tertiary: #32ade6;
+  --error: #ff453a;
+  --on-error: #ffffff;
 
-  --data-1: #63c7d6;
-  --data-2: #87d69b;
-  --data-3: #e8b954;
-  --data-4: #f08c70;
+  --data-1: #32ade6;
+  --data-2: #30d158;
+  --data-3: #ff9f0a;
+  --data-4: #ff453a;
 
-  --font-headline: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Noto Sans TC', 'PingFang TC', sans-serif;
-  --font-body: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Noto Sans TC', 'PingFang TC', sans-serif;
-  --font-label: ui-monospace, 'SF Mono', 'Geist Mono', Menlo, monospace;
+  --font-headline: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang TC', 'Noto Sans TC', sans-serif;
+  --font-body: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang TC', 'Noto Sans TC', sans-serif;
+  --font-label: -apple-system, BlinkMacSystemFont, 'SF Pro Rounded', ui-monospace, 'SF Mono', sans-serif;
 
-  --rounded: 0.625rem;
-  --rounded-lg: 0.95rem;
-  --rounded-xl: 1.25rem;
+  --rounded: 12px;
+  --rounded-lg: 20px;
+  --rounded-xl: 26px;
   --rounded-full: 9999px;
 
-  --hairline: 1px solid var(--outline-variant);
+  --hairline: 0.5px solid var(--outline-variant);
   --hairline-strong: 1px solid var(--outline);
-  --panel-gradient: linear-gradient(180deg, #162226 0%, #111a1e 100%);
-  --sage-tint: rgba(135, 214, 155, 0.14);
-  --cyan-tint: rgba(99, 199, 214, 0.14);
-  --amber-tint: rgba(232, 185, 84, 0.15);
-  --error-tint: rgba(242, 116, 116, 0.15);
-  --surface-glass: rgba(17, 26, 30, 0.88);
-  --backdrop-scrim: rgba(8, 13, 15, 0.80);
+  --sage-tint: rgba(48, 209, 88, 0.15);
+  --cyan-tint: rgba(50, 173, 230, 0.15);
+  --amber-tint: rgba(255, 159, 10, 0.16);
+  --error-tint: rgba(255, 69, 58, 0.16);
+  --surface-glass: rgba(22, 22, 24, 0.76);
+  --backdrop-scrim: rgba(0, 0, 0, 0.62);
 
-  --positive: var(--tertiary);
-  --warning: var(--data-3);
-  --focus: var(--primary);
+  --positive: #30d158;
+  --warning: #ff9f0a;
+  --focus: #0a84ff;
 
   --space-xxs: 0.125rem;
-  --space-xs: 0.25rem;
-  --space-sm: 0.5rem;
-  --space-md: 0.95rem;
-  --space-lg: 1.25rem;
+  --space-xs: 0.35rem;
+  --space-sm: 0.65rem;
+  --space-md: 1rem;
+  --space-lg: 1.35rem;
   --space-xl: 2rem;
 
-  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --dur-micro: 120ms;
-  --dur-short: 220ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-micro: 140ms;
+  --dur-short: 240ms;
 
-  /* iPhone 17 Safe Areas (Dynamic Island 59pt top / side in landscape, Home Indicator 34pt bottom) */
+  /* iPhone 17 Safe Areas */
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
@@ -81,7 +85,7 @@ html, body {
   color: var(--on-surface);
   font-family: var(--font-body);
   font-size: 16px;
-  line-height: 1.5;
+  line-height: 1.48;
   -webkit-font-smoothing: antialiased;
   -webkit-text-size-adjust: 100%;
   overflow-x: clip;
@@ -93,7 +97,7 @@ button, input, select, textarea {
   touch-action: manipulation;
 }
 
-/* CRITICAL iOS Safari/PWA rule: 16px prevents automatic viewport zoom on input focus */
+/* Prevents iOS Safari auto-zoom on focus */
 input, select, textarea {
   font-size: 16px !important;
 }
@@ -103,7 +107,7 @@ input, select, textarea {
   outline-offset: 2px;
 }
 
-/* Desktop iPhone 17 Preview Toolbar (hidden on actual mobile devices) */
+/* Desktop iPhone 17 Preview Toolbar */
 .desktop-preview-bar {
   display: none;
 }
@@ -113,27 +117,27 @@ input, select, textarea {
     display: flex;
     justify-content: center;
     align-items: center;
-    gap: 0.75rem;
-    padding: 0.6rem 1rem;
-    background: #070b0d;
+    gap: 0.65rem;
+    padding: 0.55rem 1rem;
+    background: #0d0d0f;
     border-bottom: var(--hairline);
     font-size: 0.8125rem;
     color: var(--on-surface-variant);
   }
 
   body.iphone17-frame-mode {
-    background: radial-gradient(circle at 50% 15%, #15252b 0%, #06090b 75%);
+    background: radial-gradient(circle at 50% 0%, #1c1c22 0%, #09090b 80%);
     min-height: 100vh;
     padding-bottom: 2rem;
   }
 
   body.iphone17-frame-mode .app-shell {
-    width: 402px; /* Exact iPhone 17 / 17 Pro logical point width */
+    width: 402px;
     max-width: 402px;
     margin: 1.25rem auto;
-    border-radius: 52px;
-    border: 8px solid #253339;
-    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.72), 0 0 0 2px #0f171a;
+    border-radius: 54px;
+    border: 9px solid #262629;
+    box-shadow: 0 32px 90px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.08);
     overflow: hidden;
     --safe-top: 52px;
     --safe-bottom: 26px;
@@ -144,16 +148,16 @@ input, select, textarea {
   }
 
   body.iphone17-frame-mode .tab-bar {
-    width: 386px;
+    width: 384px;
     bottom: 1.25rem;
-    border-bottom-left-radius: 44px;
-    border-bottom-right-radius: 44px;
-    margin-bottom: 8px;
+    border-bottom-left-radius: 45px;
+    border-bottom-right-radius: 45px;
+    margin-bottom: 9px;
   }
 
   body.iphone17-frame-mode .rest-dock {
-    width: 362px;
-    bottom: calc(5.8rem + 26px);
+    width: 360px;
+    bottom: calc(5.7rem + 26px);
   }
 }
 
@@ -162,365 +166,436 @@ input, select, textarea {
   position: sticky;
   top: 10px;
   z-index: 95;
-  width: 122px;
+  width: 120px;
   height: 34px;
   margin: -42px auto 8px;
   border-radius: 999px;
   background: #000000;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.07);
   align-items: center;
   justify-content: space-between;
-  padding: 0 12px;
-  font-family: var(--font-label);
+  padding: 0 13px;
   font-size: 0.6875rem;
+  font-weight: 600;
   color: var(--primary);
   pointer-events: none;
 }
 
 /* Mobile App Shell */
 .app-shell {
-  max-width: 440px; /* Covers iPhone 17 (402pt) through iPhone 17 Pro Max (440pt) */
+  max-width: 440px;
   margin: 0 auto;
   min-height: 100dvh;
   background: var(--background);
-  padding-bottom: calc(5.5rem + var(--safe-bottom));
+  padding-bottom: calc(5.8rem + var(--safe-bottom));
   position: relative;
-  border-left: var(--hairline);
-  border-right: var(--hairline);
 }
 
 @media (max-width: 640px) {
-  .app-shell {
-    max-width: 100%;
-    border-left: none;
-    border-right: none;
-  }
+  .app-shell { max-width: 100%; }
 }
 
-/* Sticky Frosted iPhone Header with Dynamic Island clearance */
+/* Apple iOS Translucent Large-Title Navigation Bar */
 .app-header {
   position: sticky;
   top: 0;
   z-index: 45;
-  padding: calc(0.65rem + var(--safe-top)) var(--space-md) 0.65rem;
+  padding: calc(0.6rem + var(--safe-top)) 1.1rem 0.65rem;
+  background: rgba(0, 0, 0, 0.75);
+  backdrop-filter: saturate(180%) blur(24px);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
   border-bottom: var(--hairline);
-  background: var(--surface-glass);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
 }
 
 .header-top {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: var(--space-sm);
+  gap: 0.75rem;
 }
 
 .app-title {
   font-family: var(--font-headline);
-  font-size: 1.1875rem;
+  font-size: 1.45rem;
   font-weight: 700;
-  letter-spacing: -0.01em;
-  line-height: 1.2;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
   margin: 0;
   color: var(--on-surface);
 }
 
 .app-subtitle {
   margin: 2px 0 0;
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
   color: var(--on-surface-variant);
 }
 
 .header-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-shrink: 0;
 }
 
+/* Clean iOS Pill Buttons in Header */
 .feedback-quick-pill {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  min-height: 40px;
-  padding: 0 0.65rem;
-  border-radius: var(--rounded);
-  background: var(--amber-tint);
-  border: 1px solid rgba(232, 185, 84, 0.4);
-  color: var(--warning);
-  font-size: 0.75rem;
-  font-weight: 600;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--surface-container);
+  border: none;
+  color: var(--on-surface);
+  font-size: 0.95rem;
   cursor: pointer;
+}
+.feedback-quick-pill:active {
+  background: var(--surface-container-high);
 }
 
 .readiness-pill {
   display: inline-flex;
-  flex-direction: column;
-  align-items: flex-end;
-  padding: 4px 0.6rem;
-  border-radius: var(--rounded);
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: var(--rounded-full);
   background: var(--surface-container);
-  border: var(--hairline);
+  border: none;
   cursor: pointer;
-  min-height: 40px;
-  justify-content: center;
+}
+.readiness-pill:active {
+  background: var(--surface-container-high);
 }
 
 .readiness-label {
-  font-family: var(--font-label);
-  font-size: 0.625rem;
+  font-size: 0.78rem;
+  font-weight: 500;
   color: var(--on-surface-variant);
-  letter-spacing: 0.05em;
 }
 
 .readiness-score {
-  font-family: var(--font-label);
-  font-size: 0.875rem;
+  font-size: 0.85rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: var(--tertiary);
+  color: var(--primary);
 }
 
-/* Main Content Grid */
+/* Main Content Container — Generous Apple Breathing Room */
 .page-grid {
   display: grid;
-  gap: var(--space-md);
-  padding: var(--space-md);
+  gap: 1.05rem;
+  padding: 0.9rem 1rem 1.25rem;
 }
 .page-grid * { min-width: 0; }
 
 .tab-view { display: none; }
 .tab-view.active {
   display: grid;
-  gap: var(--space-md);
-  animation: fadeSlideIn var(--dur-short) var(--ease-out);
+  gap: 1.05rem;
+  animation: appleFadeIn var(--dur-short) var(--ease-out);
 }
 
-@keyframes fadeSlideIn {
-  from { opacity: 0; transform: translateY(5px); }
+@keyframes appleFadeIn {
+  from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* Panels & Wells */
+/* Borderless iOS Grouped Cards (#1C1C1E) */
 .panel {
-  background: var(--panel-gradient);
-  border: var(--hairline);
+  background: var(--surface-container);
+  border: none;
   border-radius: var(--rounded-lg);
-  padding: var(--space-md);
+  padding: 1.05rem 1.1rem;
   display: grid;
-  gap: var(--space-sm);
+  gap: 0.75rem;
 }
 
 .panel-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: var(--space-sm);
+  gap: 0.5rem;
   flex-wrap: wrap;
 }
 
 .section-title {
   font-family: var(--font-headline);
-  font-size: 1.125rem;
+  font-size: 1.1875rem;
   font-weight: 700;
+  letter-spacing: -0.02em;
   line-height: 1.25;
   margin: 0;
 }
 
 .subhead {
   font-family: var(--font-headline);
-  font-size: 0.96875rem;
+  font-size: 1.02rem;
   font-weight: 600;
+  letter-spacing: -0.01em;
   line-height: 1.3;
   margin: 0;
 }
 
 .data-label {
-  font-family: var(--font-label);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   color: var(--on-surface-variant);
+  line-height: 1.4;
 }
 
 .mono-num {
-  font-family: var(--font-label);
   font-variant-numeric: tabular-nums;
 }
 
 .well {
-  background: var(--background);
-  border: var(--hairline);
-  border-radius: var(--rounded);
-  padding: var(--space-sm) 0.75rem;
+  background: var(--surface-container-high);
+  border: none;
+  border-radius: 14px;
+  padding: 0.75rem 0.9rem;
 }
 
-/* Chips */
+/* Apple Progressive Disclosure (<details> Smooth Drawers) */
+details.ios-disclosure {
+  background: var(--surface-container-high);
+  border-radius: 14px;
+  overflow: hidden;
+}
+details.ios-disclosure > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 0.7rem 0.9rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--ios-blue);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  user-select: none;
+}
+details.ios-disclosure > summary::-webkit-details-marker { display: none; }
+details.ios-disclosure > summary::after {
+  content: '展開 ▾';
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--on-surface-variant);
+}
+details.ios-disclosure[open] > summary::after {
+  content: '收起 ▴';
+}
+details.ios-disclosure > .disclosure-body {
+  padding: 0 0.9rem 0.9rem;
+  display: grid;
+  gap: 0.75rem;
+}
+
+/* Compact Card Footer Disclosure */
+details.card-more {
+  border-top: var(--hairline);
+  padding-top: 0.45rem;
+}
+details.card-more > summary {
+  list-style: none;
+  cursor: pointer;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--on-surface-variant);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 2px;
+}
+details.card-more > summary::-webkit-details-marker { display: none; }
+details.card-more > summary::after {
+  content: '備忘・體感・替換 ▾';
+  color: var(--ios-blue);
+  font-size: 0.78rem;
+}
+details.card-more[open] > summary::after {
+  content: '收起 ▴';
+}
+details.card-more > .card-more-body {
+  padding-top: 0.6rem;
+  display: grid;
+  gap: 0.6rem;
+}
+
+/* Subtle Apple Pill Badges */
 .status-chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
-  border-radius: var(--rounded);
-  font-family: var(--font-label);
+  padding: 3px 10px;
+  border-radius: var(--rounded-full);
   font-size: 0.75rem;
   font-weight: 600;
 }
-.status-chip.sage { background: var(--sage-tint); color: var(--tertiary); border: 1px solid rgba(135, 214, 155, 0.35); }
-.status-chip.cyan { background: var(--cyan-tint); color: var(--primary); border: 1px solid rgba(99, 199, 214, 0.35); }
-.status-chip.amber { background: var(--amber-tint); color: var(--warning); border: 1px solid rgba(232, 185, 84, 0.35); }
-.status-chip.error { background: var(--error-tint); color: var(--error); border: 1px solid rgba(242, 116, 116, 0.35); }
+.status-chip.sage { background: var(--sage-tint); color: var(--positive); }
+.status-chip.cyan { background: var(--cyan-tint); color: var(--ios-cyan); }
+.status-chip.amber { background: var(--amber-tint); color: var(--ios-amber); }
+.status-chip.error { background: var(--error-tint); color: var(--error); }
 
-/* Buttons (Minimum 40-44px iPhone thumb targets) */
+/* Apple iOS Buttons */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 44px;
-  padding: 0.35rem 0.9rem;
-  border-radius: var(--rounded);
+  min-height: 46px;
+  padding: 0.45rem 1.05rem;
+  border-radius: 14px;
   font-weight: 600;
-  font-size: 0.875rem;
+  font-size: 0.9375rem;
   cursor: pointer;
-  border: var(--hairline-strong);
-  background: var(--surface-container);
+  border: none;
+  background: var(--surface-container-high);
   color: var(--on-surface);
-  transition: background-color var(--dur-micro), transform var(--dur-micro);
+  transition: opacity var(--dur-micro), transform var(--dur-micro);
 }
-.btn:active { transform: scale(0.97); }
-.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn:active {
+  transform: scale(0.97);
+  opacity: 0.85;
+}
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
 .btn-primary {
   background: var(--primary);
-  color: var(--on-primary);
-  border-color: transparent;
+  color: #000000;
+  font-weight: 700;
+}
+
+.btn-blue {
+  background: rgba(10, 132, 255, 0.16);
+  color: var(--ios-blue);
 }
 
 .btn-amber {
   background: var(--amber-tint);
-  color: var(--warning);
-  border-color: rgba(232, 185, 84, 0.45);
+  color: var(--ios-amber);
 }
 
 .btn-danger {
   background: var(--error-tint);
   color: var(--error);
-  border-color: rgba(242, 116, 116, 0.45);
 }
 
 .btn-sm {
-  min-height: 36px;
-  padding: 0.25rem 0.65rem;
-  font-size: 0.78rem;
+  min-height: 34px;
+  padding: 0.25rem 0.75rem;
+  border-radius: var(--rounded-full);
+  font-size: 0.8125rem;
 }
 
-/* Segmented Sub-Tab Switcher */
+/* iOS Segmented Control */
 .segmented-ctrl {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
-  padding: 4px;
-  border-radius: var(--rounded);
-  background: var(--background);
-  border: var(--hairline);
+  gap: 3px;
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--surface-container);
 }
 .seg-btn {
-  min-height: 38px;
+  min-height: 34px;
   border: none;
-  border-radius: calc(var(--rounded) - 2px);
+  border-radius: 9px;
   background: transparent;
   color: var(--on-surface-variant);
   font-weight: 600;
-  font-size: 0.8125rem;
+  font-size: 0.84rem;
   cursor: pointer;
 }
 .seg-btn.active {
-  background: var(--primary-container);
-  color: var(--on-primary-container);
-  box-shadow: 0 0 0 1px var(--primary);
+  background: var(--surface-elevated);
+  color: var(--on-surface);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
 }
 
-/* Goal Grid */
+/* Goal Grid (Compact iOS Pills) */
 .goal-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.45rem;
+  gap: 6px;
 }
 .goal-btn {
-  min-height: 48px;
-  padding: 0.35rem 0.4rem;
-  border-radius: var(--rounded);
-  border: var(--hairline);
-  background: var(--background);
+  min-height: 42px;
+  padding: 0.3rem 0.4rem;
+  border-radius: 12px;
+  border: none;
+  background: var(--surface-container);
   color: var(--on-surface-variant);
-  font-size: 0.8125rem;
+  font-size: 0.84rem;
   font-weight: 600;
   cursor: pointer;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 1px;
 }
+.goal-btn .data-label { font-size: 0.68rem; }
 .goal-btn.active {
-  background: var(--primary-container);
-  color: var(--on-primary-container);
-  box-shadow: 0 0 0 1.5px var(--primary);
+  background: var(--primary);
+  color: #000000;
+}
+.goal-btn.active .data-label {
+  color: rgba(0, 0, 0, 0.72);
 }
 
-/* Metric Tiles */
+/* Apple Health Summary Metric Tiles */
 .metric-row {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.45rem;
+  gap: 8px;
 }
 .metric-row-2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.45rem;
+  gap: 8px;
 }
 .metric-tile {
-  background: var(--background);
-  border: var(--hairline);
-  border-radius: var(--rounded);
-  padding: 0.55rem 0.6rem;
+  background: var(--surface-container-high);
+  border-radius: 14px;
+  padding: 0.65rem 0.75rem;
   display: grid;
   gap: 2px;
 }
 .metric-val {
   font-family: var(--font-headline);
-  font-size: 1.125rem;
+  font-size: 1.2rem;
   font-weight: 700;
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
 }
 
-/* Form Controls */
+/* Apple Settings-Style Form Inputs */
 .field-group {
   display: grid;
-  gap: 4px;
+  gap: 5px;
 }
 .field-label {
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   font-weight: 500;
   color: var(--on-surface-variant);
 }
 .input-ctrl, .select-ctrl, .textarea-ctrl {
   width: 100%;
   min-height: 44px;
-  padding: 0.45rem 0.65rem;
-  border-radius: var(--rounded);
-  background: var(--background);
-  border: var(--hairline-strong);
+  padding: 0.45rem 0.75rem;
+  border-radius: 12px;
+  background: var(--surface-container-high);
+  border: none;
   color: var(--on-surface);
 }
 .textarea-ctrl {
-  min-height: 82px;
+  min-height: 80px;
   resize: vertical;
 }
 
 input[type="range"] {
   width: 100%;
-  accent-color: var(--primary);
+  accent-color: var(--ios-blue);
   height: 6px;
   cursor: pointer;
 }
@@ -528,54 +603,53 @@ input[type="range"] {
 .form-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-sm);
+  gap: 0.65rem;
   align-items: end;
 }
 
-/* Checklist Items */
+/* iOS Checklist Items (Circular Checkmark like Apple Reminders) */
 .check-item {
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
-  padding: 0.55rem 0.7rem;
-  border-radius: var(--rounded);
-  background: var(--background);
-  border: var(--hairline);
+  gap: 0.7rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 13px;
+  background: var(--surface-container);
+  border: none;
   cursor: pointer;
   min-height: 46px;
   text-align: left;
   width: 100%;
 }
 .check-item.done {
-  border-color: rgba(135, 214, 155, 0.45);
-  background: var(--sage-tint);
+  background: rgba(48, 209, 88, 0.12);
 }
 .check-box {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  border: var(--hairline-strong);
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1.8px solid var(--on-surface-variant);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  color: var(--on-primary);
-  font-weight: 700;
-  font-size: 0.8125rem;
+  color: #000000;
+  font-weight: 800;
+  font-size: 0.8rem;
 }
 .check-item.done .check-box {
-  background: var(--tertiary);
-  border-color: var(--tertiary);
+  background: var(--primary);
+  border-color: var(--primary);
 }
 
-/* Exercise Cards & Fast Gym Set Rows */
+/* Clean Apple Fitness Exercise Card */
 .ex-card {
-  background: var(--panel-gradient);
-  border: var(--hairline);
+  background: var(--surface-container);
+  border: none;
   border-radius: var(--rounded-lg);
-  padding: var(--space-md);
+  padding: 1.05rem 1.05rem 0.85rem;
   display: grid;
-  gap: var(--space-sm);
+  gap: 0.75rem;
 }
 
 .ex-diagram-strip {
@@ -583,10 +657,9 @@ input[type="range"] {
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   gap: 0.35rem;
   align-items: center;
-  background: var(--background);
-  border: var(--hairline);
-  border-radius: var(--rounded);
-  padding: 0.45rem;
+  background: #131315;
+  border-radius: 16px;
+  padding: 0.6rem 0.5rem;
   cursor: pointer;
 }
 .pose-box {
@@ -595,72 +668,68 @@ input[type="range"] {
   justify-items: center;
 }
 .pose-caption {
-  font-family: var(--font-label);
-  font-size: 0.6875rem;
+  font-size: 0.7rem;
   color: var(--on-surface-variant);
 }
 
-/* Ergonomic Gym Set Grid for iPhone 17 Thumb Operation */
+/* Clean Set Rows — Zero Nested Clutter */
 .set-list {
   display: grid;
-  gap: 6px;
-}
-.set-row {
-  display: grid;
-  grid-template-columns: 30px minmax(0, 1.25fr) minmax(0, 1fr) 56px 44px;
-  gap: 5px;
-  align-items: center;
-  padding: 5px 6px;
-  background: var(--background);
-  border: var(--hairline);
-  border-radius: var(--rounded);
-}
-.set-row.completed-row {
-  border-color: rgba(135, 214, 155, 0.4);
-  background: rgba(135, 214, 155, 0.06);
+  gap: 7px;
 }
 .set-header-row {
   display: grid;
-  grid-template-columns: 30px minmax(0, 1.25fr) minmax(0, 1fr) 56px 44px;
-  gap: 5px;
-  padding: 0 6px;
-  font-family: var(--font-label);
-  font-size: 0.6875rem;
+  grid-template-columns: 28px minmax(0, 1.25fr) minmax(0, 1fr) 48px 40px;
+  gap: 6px;
+  padding: 0 4px;
+  font-size: 0.72rem;
+  font-weight: 500;
   color: var(--on-surface-variant);
+}
+.set-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1.25fr) minmax(0, 1fr) 48px 40px;
+  gap: 6px;
+  align-items: center;
+  padding: 4px 4px;
+  border-radius: 14px;
+  transition: background-color var(--dur-micro);
+}
+.set-row.completed-row {
+  background: rgba(48, 209, 88, 0.10);
 }
 
 .stepper-box {
   display: flex;
   align-items: center;
-  background: var(--surface-container);
-  border: var(--hairline);
-  border-radius: 8px;
+  background: var(--surface-container-high);
+  border-radius: 11px;
   overflow: hidden;
 }
 .step-mini-btn {
-  width: 26px;
+  width: 28px;
   min-height: 38px;
   border: none;
   background: transparent;
-  color: var(--primary);
-  font-weight: 700;
-  font-size: 1rem;
+  color: var(--on-surface-variant);
+  font-weight: 600;
+  font-size: 1.05rem;
   padding: 0;
   cursor: pointer;
   flex-shrink: 0;
 }
 .step-mini-btn:active {
-  background: var(--primary-container);
+  background: var(--surface-elevated);
+  color: var(--on-surface);
 }
 .set-input {
   width: 100%;
   min-width: 0;
   min-height: 38px;
-  padding: 2px;
+  padding: 0;
   border: none;
   background: transparent;
   color: var(--on-surface);
-  font-family: var(--font-label);
   font-variant-numeric: tabular-nums;
   text-align: center;
   font-weight: 600;
@@ -669,37 +738,42 @@ input[type="range"] {
   width: 100%;
   min-height: 38px;
   padding: 2px;
-  border-radius: 8px;
-  background: var(--surface-container);
-  border: var(--hairline);
-  color: var(--on-surface);
-  font-family: var(--font-label);
+  border-radius: 11px;
+  background: var(--surface-container-high);
+  border: none;
+  color: var(--on-surface-variant);
+  font-variant-numeric: tabular-nums;
   text-align: center;
+  font-weight: 500;
 }
 
+/* Circular Apple Fitness Check Button */
 .set-done-btn {
-  width: 44px;
-  min-height: 38px;
-  border-radius: 8px;
-  border: var(--hairline-strong);
-  background: var(--surface-container);
+  width: 36px;
+  height: 36px;
+  margin: 0 auto;
+  border-radius: 50%;
+  border: none;
+  background: var(--surface-container-high);
   color: var(--on-surface-variant);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-weight: 700;
+  font-weight: 800;
+  font-size: 0.9rem;
+  transition: transform var(--dur-micro), background-color var(--dur-micro);
 }
+.set-done-btn:active { transform: scale(0.92); }
 .set-done-btn.completed {
-  background: var(--tertiary);
-  color: var(--on-primary);
-  border-color: var(--tertiary);
+  background: var(--primary);
+  color: #000000;
 }
 
-/* Horizontal Filter Scroll */
+/* Horizontal Filter Pills */
 .filter-scroll {
   display: flex;
-  gap: 0.45rem;
+  gap: 7px;
   overflow-x: auto;
   padding-bottom: 2px;
   scrollbar-width: none;
@@ -709,76 +783,62 @@ input[type="range"] {
 
 .filter-chip {
   flex-shrink: 0;
-  min-height: 36px;
-  padding: 0.25rem 0.8rem;
+  min-height: 34px;
+  padding: 0.25rem 0.9rem;
   border-radius: var(--rounded-full);
-  border: var(--hairline);
-  background: var(--surface-container);
+  border: none;
+  background: var(--surface-container-high);
   color: var(--on-surface-variant);
-  font-size: 0.78rem;
+  font-size: 0.8125rem;
   font-weight: 600;
   cursor: pointer;
 }
 .filter-chip.active {
-  background: var(--primary);
-  color: var(--on-primary);
-  border-color: transparent;
+  background: var(--on-surface);
+  color: #000000;
 }
 
-/* Progress & Macro Bars */
+/* Apple Health Smooth Progress Bars */
 .progress-track {
-  height: 10px;
+  height: 8px;
   width: 100%;
   border-radius: var(--rounded-full);
-  background: var(--background);
-  border: var(--hairline);
+  background: var(--surface-container-high);
   overflow: hidden;
 }
 .progress-fill {
   height: 100%;
   border-radius: var(--rounded-full);
-  background: var(--primary);
+  background: var(--ios-cyan);
   transition: width var(--dur-short) var(--ease-out);
 }
-.progress-fill.sage { background: var(--tertiary); }
-.progress-fill.amber { background: var(--warning); }
+.progress-fill.sage { background: var(--primary); }
+.progress-fill.amber { background: var(--ios-amber); }
 .progress-fill.error { background: var(--error); }
 
-.macro-bar {
-  display: flex;
-  height: 11px;
-  border-radius: var(--rounded-full);
-  overflow: hidden;
-  background: var(--background);
-  border: var(--hairline);
-}
-.macro-bmr { background: var(--data-1); }
-.macro-neat { background: var(--data-2); }
-.macro-tef { background: var(--data-3); }
-
-/* Rest Timer Dock */
+/* Floating Dynamic-Island-Inspired Pill Rest Timer */
 .rest-dock {
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(4.85rem + var(--safe-bottom));
-  width: min(416px, calc(100% - 1.25rem));
-  background: rgba(28, 42, 48, 0.96);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1.5px solid var(--primary);
-  border-radius: var(--rounded-lg);
-  padding: 0.55rem 0.85rem;
+  bottom: calc(5.25rem + var(--safe-bottom));
+  width: min(400px, calc(100% - 1.5rem));
+  background: rgba(36, 36, 38, 0.92);
+  backdrop-filter: saturate(180%) blur(24px);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  border: 0.5px solid rgba(255, 255, 255, 0.16);
+  border-radius: 22px;
+  padding: 0.65rem 0.95rem;
   display: none;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-sm);
+  gap: 0.5rem;
   z-index: 55;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
 }
 .rest-dock.visible { display: flex; }
 
-/* Bottom iPhone 17 Tab Bar */
+/* Apple iOS Frosted Tab Bar */
 .tab-bar {
   position: fixed;
   bottom: 0;
@@ -786,10 +846,10 @@ input[type="range"] {
   transform: translateX(-50%);
   width: min(440px, 100%);
   background: var(--surface-glass);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: saturate(180%) blur(24px);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
   border-top: var(--hairline);
-  padding: 4px 6px calc(4px + var(--safe-bottom));
+  padding: 5px 8px calc(5px + var(--safe-bottom));
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 2px;
@@ -800,54 +860,53 @@ input[type="range"] {
 }
 
 .tab-btn {
-  min-height: 50px;
+  min-height: 48px;
   background: transparent;
   border: none;
-  border-radius: var(--rounded);
+  border-radius: 10px;
   color: var(--on-surface-variant);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 3px;
-  font-size: 0.6875rem;
+  font-size: 0.65rem;
   font-weight: 500;
   cursor: pointer;
-  padding: 4px 2px;
+  padding: 3px 2px;
   position: relative;
 }
 .tab-btn svg {
-  width: 21px;
-  height: 21px;
-  stroke-width: 2;
+  width: 22px;
+  height: 22px;
+  stroke-width: 1.9;
 }
 .tab-btn.active {
   color: var(--primary);
-  background: var(--cyan-tint);
   font-weight: 600;
 }
 .tab-badge-dot {
   position: absolute;
-  top: 5px;
-  right: 18%;
+  top: 4px;
+  right: 22%;
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--warning);
+  background: var(--ios-amber);
 }
 
-/* iOS Bottom Sheet Modals */
+/* Apple iOS Sheet Modals (With Top Grabber Handle) */
 .modal-backdrop {
   position: fixed;
   inset: 0;
   background: var(--backdrop-scrim);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   display: none;
   align-items: flex-end;
   justify-content: center;
   z-index: 100;
-  padding: var(--space-md) 0.5rem calc(0.5rem + var(--safe-bottom));
+  padding: var(--space-md) 0.4rem calc(0.4rem + var(--safe-bottom));
 }
 .modal-backdrop.open { display: flex; }
 
@@ -857,46 +916,58 @@ input[type="range"] {
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   background: var(--surface-container);
-  border: var(--hairline-strong);
   border-radius: var(--rounded-xl);
-  padding: 1.1rem;
+  padding: 1.15rem 1.2rem 1.3rem;
   display: grid;
-  gap: var(--space-md);
+  gap: 0.95rem;
   animation: modalUp var(--dur-short) var(--ease-out);
+  box-shadow: 0 -8px 40px rgba(0, 0, 0, 0.6);
+}
+.modal-sheet::before {
+  content: '';
+  display: block;
+  width: 38px;
+  height: 5px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.22);
+  margin: -4px auto 2px;
 }
 @keyframes modalUp {
-  from { opacity: 0; transform: translateY(20px); }
+  from { opacity: 0; transform: translateY(24px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* Toast Notification */
+/* Apple Dynamic Island-Style Toast Pill */
 .toast-banner {
   position: fixed;
-  top: calc(0.75rem + var(--safe-top));
+  top: calc(0.65rem + var(--safe-top));
   left: 50%;
-  transform: translateX(-50%) translateY(-18px);
-  width: min(390px, calc(100% - 1.5rem));
-  background: var(--surface-elevated);
-  border: 1px solid var(--tertiary);
+  transform: translateX(-50%) translateY(-16px) scale(0.96);
+  max-width: min(380px, calc(100% - 2rem));
+  background: rgba(44, 44, 46, 0.96);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 0.5px solid rgba(255, 255, 255, 0.14);
   color: var(--on-surface);
-  padding: 0.6rem 0.9rem;
-  border-radius: var(--rounded);
-  font-size: 0.85rem;
-  font-weight: 500;
+  padding: 0.55rem 1.05rem;
+  border-radius: var(--rounded-full);
+  font-size: 0.84rem;
+  font-weight: 600;
+  text-align: center;
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--dur-short) var(--ease-out), transform var(--dur-short) var(--ease-out);
   z-index: 120;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
 }
 .toast-banner.show {
   opacity: 1;
-  transform: translateX(-50%) translateY(0);
+  transform: translateX(-50%) translateY(0) scale(1);
 }
 
 .chart-box {
   position: relative;
-  height: 205px;
+  height: 195px;
   width: 100%;
 }
 .chart-box canvas {
@@ -908,45 +979,45 @@ input[type="range"] {
 .exercise-demo-stage {
   display: grid;
   place-items: center;
-  min-height: 215px;
+  min-height: 210px;
 }
 
 #modal-speed-btn {
-  min-inline-size: 5.75rem;
+  min-inline-size: 5.5rem;
   font-variant-numeric: tabular-nums;
 }
 
 .divider-line {
-  height: 1px;
+  height: 0.5px;
   background: var(--outline-variant);
   width: 100%;
 }
 
 .action-row {
   display: flex;
-  gap: 0.45rem;
+  gap: 0.5rem;
   flex-wrap: wrap;
   align-items: center;
 }
 
 .memo-input {
   width: 100%;
-  min-height: 36px;
-  padding: 0.3rem 0.6rem;
-  border-radius: 8px;
-  background: var(--background);
-  border: 1px dashed var(--outline);
-  color: var(--on-surface-variant);
+  min-height: 40px;
+  padding: 0.35rem 0.75rem;
+  border-radius: 11px;
+  background: var(--surface-container-high);
+  border: none;
+  color: var(--on-surface);
 }
 
 /* ============================================================
-   v1.3: 7-DAY ADAPTIVE SCHEDULE STRIP & PROGRESSION BANNERS
+   CLEAN APPLE CALENDAR SCHEDULE PILLS & PROGRESSION PILLS
    ============================================================ */
 .schedule-strip {
   display: flex;
   gap: 6px;
   overflow-x: auto;
-  padding-bottom: 4px;
+  padding: 2px 0;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
 }
@@ -954,202 +1025,196 @@ input[type="range"] {
 
 .sched-pill {
   flex-shrink: 0;
-  min-width: 78px;
-  padding: 6px 9px;
-  border-radius: var(--rounded);
-  border: var(--hairline);
-  background: var(--background);
+  min-width: 66px;
+  padding: 7px 10px;
+  border-radius: 14px;
+  border: none;
+  background: var(--surface-container-high);
   color: var(--on-surface-variant);
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  text-align: left;
+  align-items: center;
+  gap: 3px;
   position: relative;
 }
 .sched-pill.active {
-  background: var(--primary-container);
-  color: var(--on-primary-container);
-  border-color: var(--primary);
-  box-shadow: 0 0 0 1px var(--primary);
+  background: var(--on-surface);
+  color: #000000;
 }
-.sched-pill.ai-recommended::after {
-  content: 'AI 今日';
-  position: absolute;
-  top: 4px;
-  right: 5px;
-  font-size: 0.58rem;
-  font-weight: 700;
-  padding: 1px 4px;
-  border-radius: 4px;
-  background: var(--sage-tint);
-  color: var(--tertiary);
+.sched-pill.ai-recommended .sched-dot {
+  box-shadow: 0 0 0 3px rgba(48, 209, 88, 0.25);
 }
-.sched-pill-type {
-  font-family: var(--font-label);
-  font-size: 0.65rem;
-  font-weight: 700;
+.sched-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
 }
-.sched-pill-type.strength { color: var(--primary); }
-.sched-pill-type.cardio { color: var(--warning); }
-.sched-pill-type.rest { color: var(--tertiary); }
+.sched-dot.strength { background: var(--primary); }
+.sched-dot.cardio { background: var(--ios-amber); }
+.sched-dot.rest { background: var(--ios-cyan); }
 
+/* Clean Compact Progression Row */
 .prog-banner {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  padding: 7px 10px;
-  border-radius: var(--rounded);
-  font-size: 0.78rem;
-  border: var(--hairline);
-  background: var(--background);
+  padding: 8px 12px;
+  border-radius: 13px;
+  font-size: 0.8125rem;
+  background: var(--surface-container-high);
 }
 .prog-banner.up {
-  background: rgba(135, 214, 155, 0.10);
-  border-color: rgba(135, 214, 155, 0.42);
-  color: var(--tertiary);
+  background: rgba(48, 209, 88, 0.12);
+  color: var(--positive);
 }
 .prog-banner.hold {
-  background: rgba(99, 199, 214, 0.10);
-  border-color: rgba(99, 199, 214, 0.38);
-  color: var(--primary);
+  background: rgba(50, 173, 230, 0.12);
+  color: var(--ios-cyan);
 }
 .prog-banner.deload {
-  background: rgba(232, 185, 84, 0.11);
-  border-color: rgba(232, 185, 84, 0.42);
-  color: var(--warning);
+  background: rgba(255, 159, 10, 0.13);
+  color: var(--ios-amber);
 }
 
 /* ============================================================
-   v1.3: BUILT-IN NUTRITION ARITHMETIC CALCULATOR
+   APPLE HEALTH GROUPED MEAL ROWS & iOS CALCULATOR KEYPAD
    ============================================================ */
+.ios-grouped-list {
+  background: var(--surface-container-high);
+  border-radius: 16px;
+  overflow: hidden;
+  display: grid;
+}
+.ios-meal-row {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  padding: 0.65rem 0.85rem;
+  border-bottom: var(--hairline);
+}
+.ios-meal-row:last-child { border-bottom: none; }
+.ios-meal-title {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
 .meal-input-with-calc {
   display: flex;
-  gap: 4px;
-  align-items: stretch;
+  align-items: center;
+  background: var(--surface-container);
+  border-radius: 11px;
+  overflow: hidden;
 }
 .meal-input-with-calc .input-ctrl {
-  flex: 1;
-  min-width: 0;
+  background: transparent;
+  min-height: 38px;
+  padding: 0.25rem 0.45rem;
+  text-align: right;
+  font-weight: 600;
 }
 .calc-trigger-btn {
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 8px;
-  border-radius: var(--rounded);
-  border: var(--hairline-strong);
-  background: var(--surface-container-high);
-  color: var(--primary);
-  font-size: 0.85rem;
-  font-weight: 700;
+  min-width: 34px;
+  min-height: 38px;
+  padding: 0 6px;
+  border: none;
+  background: transparent;
+  color: var(--ios-amber);
+  font-size: 0.9rem;
   cursor: pointer;
   flex-shrink: 0;
 }
-.calc-trigger-btn:active {
-  background: var(--primary-container);
-}
 
+/* Native iOS Calculator Aesthetic */
 .calc-display-box {
-  background: var(--background);
-  border: 1.5px solid var(--primary);
-  border-radius: var(--rounded);
-  padding: 0.65rem 0.85rem;
+  background: #000000;
+  border-radius: 18px;
+  padding: 0.9rem 1.1rem;
   display: grid;
   gap: 2px;
   text-align: right;
 }
 .calc-formula-line {
-  font-family: var(--font-label);
-  font-size: 0.85rem;
+  font-size: 0.9rem;
   color: var(--on-surface-variant);
-  min-height: 1.25rem;
+  min-height: 1.3rem;
   word-break: break-all;
 }
 .calc-result-line {
-  font-family: var(--font-label);
-  font-size: 1.55rem;
-  font-weight: 700;
-  color: var(--primary);
+  font-family: var(--font-headline);
+  font-size: 2rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: #ffffff;
   font-variant-numeric: tabular-nums;
 }
 
 .calc-keypad {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
+  gap: 9px;
 }
 .calc-key {
-  min-height: 48px;
-  border-radius: var(--rounded);
-  border: var(--hairline-strong);
-  background: var(--background);
-  color: var(--on-surface);
-  font-family: var(--font-label);
-  font-size: 1.125rem;
-  font-weight: 700;
+  min-height: 52px;
+  border-radius: 999px;
+  border: none;
+  background: #333335;
+  color: #ffffff;
+  font-size: 1.25rem;
+  font-weight: 500;
   cursor: pointer;
+  transition: filter 100ms;
 }
 .calc-key:active {
-  transform: scale(0.96);
-  background: var(--surface-container-high);
+  filter: brightness(1.35);
 }
 .calc-key.op {
-  background: var(--primary-container);
-  color: var(--on-primary-container);
-  border-color: rgba(99, 199, 214, 0.45);
-  font-size: 1.25rem;
+  background: #ff9f0a;
+  color: #ffffff;
+  font-size: 1.4rem;
+  font-weight: 600;
 }
 .calc-key.action-clear {
-  background: var(--error-tint);
-  color: var(--error);
-  border-color: rgba(242, 116, 116, 0.4);
+  background: #a5a5a7;
+  color: #000000;
   font-size: 0.95rem;
+  font-weight: 600;
 }
 .calc-key.eq-apply {
   grid-column: span 2;
   background: var(--primary);
-  color: var(--on-primary);
-  border-color: transparent;
-  font-family: var(--font-body);
-  font-size: 0.95rem;
+  color: #000000;
+  font-size: 1rem;
+  font-weight: 700;
 }
 
 /* ============================================================
-   v1.3: IPHONE 17 LANDSCAPE SPLIT-VIEW MODE
-   Triggers automatically when iPhone 17 is rotated sideways
-   OR when Desktop Landscape Simulator is toggled!
+   IPHONE 17 LANDSCAPE SPLIT-VIEW (iPadOS Sidebar Aesthetic)
    ============================================================ */
-.ex-card-split {
-  display: grid;
-  gap: var(--space-sm);
-}
-.ex-card-left, .ex-card-right {
-  display: grid;
-  gap: var(--space-sm);
-}
+.ex-card-split, .ex-card-left, .ex-card-right,
 .workout-top-grid, .landscape-two-col, .modal-landscape-split {
   display: grid;
-  gap: var(--space-md);
+  gap: 0.75rem;
+}
+.workout-top-grid, .landscape-two-col {
+  gap: 1.05rem;
 }
 
 @media (orientation: landscape) and (max-height: 540px) {
   .app-shell {
     max-width: 100% !important;
     width: 100% !important;
-    padding-left: calc(74px + var(--safe-left));
+    padding-left: calc(76px + var(--safe-left));
     padding-right: var(--safe-right);
-    padding-bottom: calc(0.75rem + var(--safe-bottom));
-    border-left: none;
-    border-right: none;
+    padding-bottom: calc(0.9rem + var(--safe-bottom));
   }
 
   .app-header {
-    padding: max(0.4rem, var(--safe-top)) 0.9rem 0.4rem;
+    padding: max(0.45rem, var(--safe-top)) 1.1rem 0.45rem;
   }
-
-  .app-title { font-size: 1.02rem; }
+  .app-title { font-size: 1.15rem; }
 
   .tab-bar {
     top: 0;
@@ -1157,18 +1222,12 @@ input[type="range"] {
     left: 0;
     right: auto;
     transform: none;
-    width: calc(74px + var(--safe-left)) !important;
-    padding: max(6px, var(--safe-top)) 4px max(6px, var(--safe-bottom)) calc(4px + var(--safe-left));
+    width: calc(76px + var(--safe-left)) !important;
+    padding: max(8px, var(--safe-top)) 6px max(8px, var(--safe-bottom)) calc(6px + var(--safe-left));
     grid-template-columns: 1fr;
     grid-template-rows: repeat(5, minmax(0, 1fr));
     border-top: none;
     border-right: var(--hairline);
-  }
-
-  .tab-btn {
-    min-height: 40px;
-    font-size: 0.625rem;
-    gap: 2px;
   }
 
   .workout-top-grid,
@@ -1178,8 +1237,8 @@ input[type="range"] {
   }
 
   .ex-card-split {
-    grid-template-columns: minmax(220px, 0.9fr) minmax(0, 1.1fr);
-    gap: 0.85rem;
+    grid-template-columns: minmax(220px, 0.88fr) minmax(0, 1.12fr);
+    gap: 1rem;
     align-items: start;
   }
 
@@ -1188,20 +1247,20 @@ input[type="range"] {
   }
 
   .rest-dock {
-    left: calc(50% + 37px);
-    bottom: calc(0.5rem + var(--safe-bottom));
-    width: min(460px, calc(100% - 100px));
+    left: calc(50% + 38px);
+    bottom: calc(0.6rem + var(--safe-bottom));
+    width: min(440px, calc(100% - 104px));
   }
 
   .modal-backdrop {
     align-items: center;
-    padding: 0.4rem calc(0.6rem + var(--safe-right)) 0.4rem calc(0.6rem + var(--safe-left));
+    padding: 0.5rem calc(0.75rem + var(--safe-right)) 0.5rem calc(0.75rem + var(--safe-left));
   }
 
   .modal-sheet {
     width: min(820px, 100%);
     max-height: 92dvh;
-    padding: 0.85rem 1rem;
+    padding: 0.9rem 1.1rem;
   }
 
   .modal-landscape-split {
@@ -1210,17 +1269,17 @@ input[type="range"] {
   }
 }
 
-/* Desktop iPhone 17 Landscape Bezel Simulator (874 x 420 pt) */
+/* Desktop Landscape Bezel Simulator */
 @media (min-width: 720px) {
   body.iphone17-frame-mode.desktop-landscape-sim .app-shell {
     width: 874px;
     max-width: 874px;
     min-height: 430px;
-    padding-left: 112px;
+    padding-left: 108px;
     padding-right: 16px;
     padding-bottom: 1rem;
     border-radius: 48px;
-    --safe-top: 8px;
+    --safe-top: 10px;
     --safe-bottom: 10px;
   }
 
@@ -1234,7 +1293,7 @@ input[type="range"] {
     bottom: 0;
     left: 0;
     transform: none;
-    width: 98px;
+    width: 96px;
     margin-bottom: 0;
     padding: 16px 8px 16px 14px;
     border-radius: 40px 0 0 40px;
@@ -1251,8 +1310,8 @@ input[type="range"] {
   }
 
   body.iphone17-frame-mode.desktop-landscape-sim .ex-card-split {
-    grid-template-columns: minmax(240px, 0.92fr) minmax(0, 1.08fr);
-    gap: 0.9rem;
+    grid-template-columns: minmax(235px, 0.9fr) minmax(0, 1.1fr);
+    gap: 1rem;
     align-items: start;
   }
 

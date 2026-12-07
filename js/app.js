@@ -637,13 +637,11 @@
 
     let aiRecommendedDay = plannedDay;
     let deferredStrengthDay = null;
-    let reasonParts = [];
+    let reasonText = '';
 
-    if (lastRecord) {
-      reasonParts.push(`前次紀錄（${lastRecord.date}）已完成【${lastRecord.slotTitle || lastRecord.goalName}】${completedToday ? '（今日已打卡，預覽下一輪課表）' : ''}`);
-    } else {
-      reasonParts.push('尚無前次打卡紀錄，從週期第 1 日主項開始建立基準');
-    }
+    const prevNote = lastRecord
+      ? (completedToday ? '今日已完成打卡，以下為下一輪課表預覽。' : `接續前次「${(lastRecord.slotTitle || lastRecord.goalName).replace(/^D\d+\s*/, '')}」。`)
+      : '從週期第 1 日開始建立訓練基準。';
 
     // Sleep & Readiness protective intervention
     const isPlannedStrength = plannedDay.type === 'strength' || plannedDay.type === 'goal_strength';
@@ -651,17 +649,17 @@
       const recoveryCandidate = days.find((d) => d.type === 'rest') || days.find((d) => d.type === 'cardio') || plannedDay;
       aiRecommendedDay = recoveryCandidate;
       deferredStrengthDay = plannedDay;
-      reasonParts.push(`⚠️ 因昨晚睡眠 ${t.sleepHours} hr / 準備度 ${score} 分偏低，AI 自動將今日改排為【${recoveryCandidate.short}】保護神經與關節，原定【${plannedDay.short}】順延至睡飽再練！`);
+      reasonText = `昨晚睡眠 ${t.sleepHours}h 偏少，先改排「${recoveryCandidate.short.replace(/^D\d+\s*/, '')}」幫助恢復，原定重訓自動順延。`;
     } else if (isPlannedStrength) {
       if (t.sleepHours >= 7.0 && score >= 75) {
-        reasonParts.push(`昨晚睡眠 ${t.sleepHours} hr 恢復充足（準備度 ${score} 分），今日排定【${plannedDay.short}】，前次達標動作自動漸進增加重量 (+2.5kg)！`);
+        reasonText = `${prevNote}睡眠與恢復充足，達標動作已自動建議 +2.5 kg。`;
       } else {
-        reasonParts.push(`昨晚睡眠 ${t.sleepHours} hr（準備度 ${score} 分），今日按循環排定【${plannedDay.short}】，建議以「維持前次重量、鞏固動作控制」為主。`);
+        reasonText = `${prevNote}今日建議維持前次重量，專注動作控制。`;
       }
     } else if (plannedDay.type === 'cardio') {
-      reasonParts.push(`依據重訓與心肺交替原則，今日排定【${plannedDay.title}】促進粒線體燃脂與主動排酸恢復。`);
+      reasonText = `${prevNote}今日安排有氧心肺，促進燃脂與主動恢復。`;
     } else {
-      reasonParts.push(`連續訓練後進入【${plannedDay.title}】，透過睡眠與蛋白質補充完成肌纖維超量恢復。`);
+      reasonText = `${prevNote}今日安排休息與營養補充，讓肌肉超量恢復。`;
     }
 
     // Check if user manually tapped a day pill today (or locked an active workout session)
@@ -685,7 +683,7 @@
       activeDay,
       deferredStrengthDay,
       isManualOverride,
-      reasonText: reasonParts.join('；')
+      reasonText
     };
   }
 
@@ -810,8 +808,8 @@
         lastReps,
         lastDate: prev.session.date,
         badgeClass: canAddRep ? 'up' : 'hold',
-        headline: canAddRep ? `📈 漸進增加次數 (${lastReps} → ${nextReps} 次)` : `⚖️ 維持 ${lastReps} ${ex.seconds ? '秒' : '次'}`,
-        detail: `前次 (${prev.session.date.slice(5)}) 完成 ${sets.length} 組 @RPE ${avgRpe}`
+        headline: canAddRep ? `漸進 +1 次（${lastReps} → ${nextReps}）` : `維持 ${lastReps} ${ex.seconds ? '秒' : '次'}`,
+        detail: `前次 ${prev.session.date.slice(5)} · RPE ${avgRpe}`
       };
     }
 
@@ -826,10 +824,8 @@
         lastReps,
         lastDate: prev.session.date,
         badgeClass: 'deload',
-        headline: `🛡️ 保護微調 ${reducedKg} kg（原 ${lastKg} kg）`,
-        detail: jointWarn
-          ? `前次 (${prev.session.date.slice(5)}) 標記關節緊繃/代償，自動微降重量確保安全力線`
-          : `前次 RPE ${avgRpe} 偏高或今日睡眠/準備度偏低，適度降載避免過度訓練`
+        headline: `保護降載 ${reducedKg} kg（原 ${lastKg}）`,
+        detail: jointWarn ? '前次標記關節緊繃，微降重量保護力線' : '依疲勞與睡眠適度降載'
       };
     }
 
@@ -851,8 +847,8 @@
         lastReps,
         lastDate: prev.session.date,
         badgeClass: 'up',
-        headline: `📈 建議增加重量 +2.5 kg（${lastKg} → ${nextKg} kg）`,
-        detail: `前次 (${prev.session.date.slice(5)}) 完成 ${sets.length} 組×${lastReps} @RPE ${avgRpe} 且昨晚睡眠充足`
+        headline: `建議 +2.5 kg（${lastKg} → ${nextKg} kg）`,
+        detail: `前次 ${sets.length}×${lastReps} @RPE ${avgRpe}`
       };
     }
 
@@ -864,8 +860,8 @@
       lastReps,
       lastDate: prev.session.date,
       badgeClass: 'hold',
-      headline: `⚖️ 建議維持重量 ${lastKg} kg × ${lastReps} 次`,
-      detail: `前次 (${prev.session.date.slice(5)}) @RPE ${avgRpe}${t.sleepHours < 6.8 ? ` · 睡眠 ${t.sleepHours}h` : ''}，今日穩固動作控制與組數`
+      headline: `建議維持 ${lastKg} kg × ${lastReps}`,
+      detail: `前次 ${prev.session.date.slice(5)} @RPE ${avgRpe}`
     };
   }
 
@@ -1486,11 +1482,11 @@
     document.body.classList.toggle('desktop-landscape-sim', !!(appState.desktopFrame && appState.desktopLandscape));
     const btn = document.getElementById('toggle-frame-btn');
     if (btn) {
-      btn.textContent = appState.desktopFrame ? '切換全寬檢視' : '切換 iPhone 17 機身模擬';
+      btn.textContent = appState.desktopFrame ? '全寬檢視' : '機身預覽';
     }
     const orientBtn = document.getElementById('toggle-orient-btn');
     if (orientBtn) {
-      orientBtn.textContent = appState.desktopLandscape ? '🔄 切換直放畫面' : '🔄 模擬橫放畫面';
+      orientBtn.textContent = appState.desktopLandscape ? '切換直放' : '切換橫放';
       orientBtn.classList.toggle('btn-primary', !!appState.desktopLandscape);
     }
   }
@@ -1582,8 +1578,8 @@
 
     const hdrVal = document.getElementById('header-readiness-val');
     if (hdrVal) {
-      hdrVal.textContent = `${score} 分`;
-      hdrVal.style.color = score >= 75 ? 'var(--tertiary)' : score >= 50 ? 'var(--warning)' : 'var(--error)';
+      hdrVal.textContent = String(score);
+      hdrVal.style.color = score >= 75 ? 'var(--primary)' : score >= 50 ? 'var(--warning)' : 'var(--error)';
     }
     const hdrSleep = document.getElementById('header-sleep-mini');
     if (hdrSleep) {
@@ -1608,12 +1604,12 @@
     setTxt('stage-duration', `${Math.floor(minutes / 60)} 小時 ${minutes % 60} 分`);
 
     const srcText = simulatedTelemetry
-      ? '模擬預覽 · 不列入趨勢'
+      ? '模擬預覽'
       : appState.telemetryDate === getTodayStr()
-        ? `今日已同步 (${appState.telemetry.syncSource || '手動輸入'})`
-        : '目前顯示預設值或上次輸入';
+        ? `${appState.telemetry.syncSource || '已更新'}`
+        : '基準值';
     setTxt('telemetry-source', srcText);
-    setTxt('sleep-sync-badge-line', `🌙 昨晚睡眠 ${t.sleepHours} hr · ${srcText}`);
+    setTxt('sleep-sync-badge-line', `昨晚睡眠 ${t.sleepHours} 小時 · 準備度 ${score}`);
 
     const toggleEl = document.getElementById('auto-reg-toggle');
     const boxEl = document.getElementById('auto-reg-box');
@@ -1748,10 +1744,10 @@
       maxV = Math.ceil(maxV + span * 0.12);
     }
 
-    ctx.strokeStyle = '#213138';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
     ctx.lineWidth = 1;
-    ctx.fillStyle = '#94a8b0';
-    ctx.font = '11px ui-monospace, SF Mono, monospace';
+    ctx.fillStyle = '#8e8e93';
+    ctx.font = '11px -apple-system, SF Pro Text, ui-monospace, sans-serif';
     ctx.textAlign = 'right';
 
     for (let i = 0; i <= 3; i++) {
@@ -1785,8 +1781,9 @@
 
       if (fillArea && validPts.length > 1) {
         const grad = ctx.createLinearGradient(0, pad.top, 0, pad.top + plotH);
-        grad.addColorStop(0, 'rgba(99, 199, 214, 0.28)');
-        grad.addColorStop(1, 'rgba(99, 199, 214, 0.01)');
+        const topTint = s.color === '#30d158' ? 'rgba(48, 209, 88, 0.24)' : 'rgba(50, 173, 230, 0.24)';
+        grad.addColorStop(0, topTint);
+        grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
         ctx.beginPath();
         ctx.moveTo(validPts[0][0], pad.top + plotH);
         validPts.forEach((p) => ctx.lineTo(p[0], p[1]));
@@ -1811,7 +1808,7 @@
         }
       });
       ctx.strokeStyle = s.color;
-      ctx.lineWidth = 2.4;
+      ctx.lineWidth = 2.5;
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
       ctx.stroke();
@@ -1819,7 +1816,7 @@
       validPts.forEach((p) => {
         ctx.beginPath();
         ctx.arc(p[0], p[1], 3.5, 0, Math.PI * 2);
-        ctx.fillStyle = '#0c1214';
+        ctx.fillStyle = '#1c1c1e';
         ctx.fill();
         ctx.strokeStyle = s.color;
         ctx.lineWidth = 2;
@@ -1831,12 +1828,12 @@
     if (seriesB) plotSeries(seriesB, false);
 
     ctx.textAlign = 'left';
-    ctx.font = '600 11px -apple-system, Noto Sans TC, sans-serif';
+    ctx.font = '600 11px -apple-system, SF Pro Text, Noto Sans TC, sans-serif';
     ctx.fillStyle = seriesA.color;
     ctx.fillText(`● ${seriesA.label}`, pad.left, 15);
     if (seriesB) {
       ctx.fillStyle = seriesB.color;
-      ctx.fillText(`● ${seriesB.label}`, pad.left + 128, 15);
+      ctx.fillText(`● ${seriesB.label}`, pad.left + 120, 15);
     }
   }
 
@@ -1858,8 +1855,8 @@
       drawDualLineChart(
         canvas,
         labels,
-        { label: '準備度 (分)', data: scores, color: '#63c7d6' },
-        { label: 'HRV (ms)', data: hrvs, color: '#87d69b' }
+        { label: '準備度', data: scores, color: '#30d158' },
+        { label: 'HRV (ms)', data: hrvs, color: '#32ade6' }
       );
       return;
     }
@@ -1869,8 +1866,8 @@
     drawDualLineChart(
       canvas,
       ['D-6', 'D-5', 'D-4', 'D-3', 'D-2', '昨日', '今日'],
-      { label: 'Readiness 預覽', data: [78, 82, 74, 69, 75, 81, score], color: '#63c7d6' },
-      { label: 'HRV (ms)', data: [66, 70, 63, 58, 64, 69, hrv], color: '#87d69b' }
+      { label: '準備度', data: [78, 82, 74, 69, 75, 81, score], color: '#30d158' },
+      { label: 'HRV (ms)', data: [66, 70, 63, 58, 64, 69, hrv], color: '#32ade6' }
     );
   }
 
@@ -1898,23 +1895,23 @@
         : [appState.nutrition.weight, appState.nutrition.weight];
       if (emptyHint) {
         emptyHint.textContent = entries.length
-          ? `已累積 ${entries.length} 筆每日體重與營養快照`
-          : '於「三餐營養」點擊「儲存選定日期體重與飲食快照」即可累積長期曲線';
+          ? `已累積 ${entries.length} 筆體重紀錄`
+          : '於「營養」分頁點擊「儲存今日體重與飲食」即可累積曲線';
       }
-      drawDualLineChart(canvas, labels, { label: '體重 (kg)', data: weights, color: '#87d69b' }, null);
+      drawDualLineChart(canvas, labels, { label: '體重 (kg)', data: weights, color: '#32ade6' }, null);
       return;
     }
 
     const strengthSessions = appState.history.filter((h) => h.sessionType !== 'rest' && h.sessionType !== 'cardio').slice(-10);
     if (strengthSessions.length === 0) {
-      if (emptyHint) emptyHint.textContent = '儲存重訓紀錄後，此處將自動繪製外加重量總量進步曲線';
-      drawDualLineChart(canvas, ['尚未記錄'], { label: '外加重量總量 (kg)', data: [0], color: '#63c7d6' }, null);
+      if (emptyHint) emptyHint.textContent = '完成首次訓練後將自動繪製總訓練量曲線';
+      drawDualLineChart(canvas, ['尚未記錄'], { label: '總訓練量 (kg)', data: [0], color: '#30d158' }, null);
       return;
     }
-    if (emptyHint) emptyHint.textContent = `顯示最近 ${strengthSessions.length} 次重訓外加重量總量變化`;
+    if (emptyHint) emptyHint.textContent = `最近 ${strengthSessions.length} 次重訓總量變化`;
     const labels = strengthSessions.map((s) => s.date.slice(5));
     const vols = strengthSessions.map((s) => s.totalVolume || 0);
-    drawDualLineChart(canvas, labels, { label: '外加重量總量 (kg)', data: vols, color: '#63c7d6' }, null);
+    drawDualLineChart(canvas, labels, { label: '總訓練量 (kg)', data: vols, color: '#30d158' }, null);
   }
 
   /* ============================================================
@@ -2051,17 +2048,17 @@
         const isActive = d.slotId === dec.activeDay.slotId;
         const isAiRec = d.slotId === dec.aiRecommendedDay.slotId;
         const tClass = d.type === 'cardio' ? 'cardio' : d.type === 'rest' ? 'rest' : 'strength';
-        const tLabel = d.type === 'cardio' ? '有氧' : d.type === 'rest' ? '休息' : '重訓';
+        const cleanShort = d.short.replace(/^D\d+\s*/, '');
         return `<button type="button" class="sched-pill ${isActive ? 'active' : ''} ${isAiRec ? 'ai-recommended' : ''}" onclick="FitFlow.selectScheduleSlot('${d.slotId}')">
-          <span class="sched-pill-type ${tClass}">● ${tLabel}</span>
-          <span style="font-size:0.8rem; font-weight:700;">${escapeHtml(d.short)}</span>
+          <span class="sched-dot ${tClass}"></span>
+          <span style="font-size:0.8rem; font-weight:600;">${escapeHtml(cleanShort)}</span>
         </button>`;
       }).join('');
     }
 
     const headEl = document.getElementById('ai-schedule-headline');
     if (headEl) {
-      headEl.textContent = `${dec.isManualOverride ? '手動切換日程' : 'AI 今日排定'}：${dec.activeDay.title}`;
+      headEl.textContent = dec.isManualOverride ? `${dec.activeDay.title}（手動）` : dec.activeDay.title;
     }
     const reasonEl = document.getElementById('ai-schedule-reason');
     if (reasonEl) reasonEl.textContent = dec.reasonText;
@@ -2070,13 +2067,13 @@
     if (overrideRow) {
       if (dec.deferredStrengthDay && !appState.session) {
         overrideRow.style.display = 'flex';
-        overrideRow.innerHTML = `<button type="button" class="btn btn-sm" onclick="FitFlow.toggleForcePlannedStrength()">仍要執行原定【${escapeHtml(dec.deferredStrengthDay.short)}】（自動保護降載）</button>`;
+        overrideRow.innerHTML = `<button type="button" class="btn btn-sm" onclick="FitFlow.toggleForcePlannedStrength()">仍要練「${escapeHtml(dec.deferredStrengthDay.short.replace(/^D\d+\s*/, ''))}」（自動降載）</button>`;
       } else if (appState.ignoreSleepDeferral && !appState.session) {
         overrideRow.style.display = 'flex';
-        overrideRow.innerHTML = `<button type="button" class="btn btn-sm btn-amber" onclick="FitFlow.toggleForcePlannedStrength()">切回 AI 睡眠保護建議日程</button>`;
+        overrideRow.innerHTML = `<button type="button" class="btn btn-sm btn-amber" onclick="FitFlow.toggleForcePlannedStrength()">切回睡眠保護日程</button>`;
       } else if (dec.isManualOverride && !appState.session) {
         overrideRow.style.display = 'flex';
-        overrideRow.innerHTML = `<button type="button" class="btn btn-sm" onclick="FitFlow.selectScheduleSlot('${dec.aiRecommendedDay.slotId}')">切回 AI 推薦【${escapeHtml(dec.aiRecommendedDay.short)}】</button>`;
+        overrideRow.innerHTML = `<button type="button" class="btn btn-sm" onclick="FitFlow.selectScheduleSlot('${dec.aiRecommendedDay.slotId}')">切回推薦「${escapeHtml(dec.aiRecommendedDay.short.replace(/^D\d+\s*/, ''))}」</button>`;
       } else {
         overrideRow.style.display = 'none';
         overrideRow.innerHTML = '';
@@ -2093,8 +2090,8 @@
     if (plan.dayType === 'cardio') {
       if (cardioSec) cardioSec.style.display = 'grid';
       if (restSec) restSec.style.display = 'none';
-      if (warmupPanel) warmupPanel.style.display = 'grid';
-      if (exHeading) exHeading.textContent = '輔助核心與活動度訓練（有氧日選練）';
+      if (warmupPanel) warmupPanel.style.display = '';
+      if (exHeading) exHeading.textContent = '選練核心與活動度';
       if (finishPanel) finishPanel.style.display = 'none';
 
       const curProto = DATA.CARDIO_PROTOCOLS[appState.cardioDraft.protocol] || DATA.CARDIO_PROTOCOLS.zone2;
@@ -2107,9 +2104,9 @@
       const cTitle = document.getElementById('cardio-day-title');
       if (cTitle) cTitle.textContent = curProto.name;
       const cKcal = document.getElementById('cardio-kcal-est-chip');
-      if (cKcal) cKcal.textContent = `預估消耗 ${estimateCardioKcal()} kcal`;
+      if (cKcal) cKcal.textContent = `約 ${estimateCardioKcal()} kcal`;
       const cEq = document.getElementById('cardio-equip-line');
-      if (cEq) cEq.textContent = `建議器材：${curProto.equipment}`;
+      if (cEq) cEq.textContent = curProto.equipment;
       const cGuide = document.getElementById('cardio-guide-line');
       if (cGuide) cGuide.textContent = curProto.guide;
       const cMinIn = document.getElementById('cardio-mins-input');
@@ -2120,19 +2117,19 @@
       if (cardioSec) cardioSec.style.display = 'none';
       if (restSec) restSec.style.display = 'grid';
       if (warmupPanel) warmupPanel.style.display = 'none';
-      if (exHeading) exHeading.textContent = '輕度關節活動度與泡棉滾筒修復（休息日選做）';
+      if (exHeading) exHeading.textContent = '選做伸展與放鬆';
       if (finishPanel) finishPanel.style.display = 'none';
 
       const targets = calcNutritionTargets();
       const nutTip = document.getElementById('rest-day-nutrition-tip');
       if (nutTip) {
-        nutTip.innerHTML = `• <strong>今日修復營養目標：</strong> 建議攝取蛋白質 <strong>${targets.targetProtein} g</strong>、飲水 <strong>${targets.targetWater} ml</strong>，修補受損肌纖維。`;
+        nutTip.innerHTML = `今日修復建議：蛋白質 <strong>${targets.targetProtein} g</strong> ・ 飲水 <strong>${targets.targetWater} ml</strong>`;
       }
     } else {
       if (cardioSec) cardioSec.style.display = 'none';
       if (restSec) restSec.style.display = 'none';
-      if (warmupPanel) warmupPanel.style.display = 'grid';
-      if (exHeading) exHeading.textContent = `Phase 2–3 · ${dec.activeDay.short} 主項熱身與漸進工作組`;
+      if (warmupPanel) warmupPanel.style.display = '';
+      if (exHeading) exHeading.textContent = '訓練動作';
       if (finishPanel) finishPanel.style.display = 'grid';
     }
   }
@@ -2145,13 +2142,13 @@
     const goalObj = DATA.GOALS[plan.goal];
     const sesDateEl = document.getElementById('session-date');
     if (sesDateEl) {
-      sesDateEl.textContent = appState.session ? `進行中訓練鎖定：${appState.session.date} (${appState.session.slotTitle || ''})` : '';
+      sesDateEl.textContent = appState.session ? `進行中：${appState.session.date} · ${(appState.session.slotTitle || '').replace(/^D\d+\s*/, '')}` : '';
     }
     document.querySelectorAll('.goal-btn').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.goal === appState.goal);
     });
     const tagEl = document.getElementById('goal-spec-tag');
-    if (tagEl) tagEl.textContent = `${goalObj.name} · ${goalObj.tag}`;
+    if (tagEl) tagEl.textContent = `${goalObj.name} · ${goalObj.reps}次`;
 
     const wuList = document.getElementById('warmup-list');
     if (wuList) {
@@ -2167,7 +2164,7 @@
       }).join('');
     }
     const wuChip = document.getElementById('warmup-count-chip');
-    if (wuChip) wuChip.textContent = `${appState.warmupDone.length} / ${DATA.WARMUPS.length} 完成`;
+    if (wuChip) wuChip.textContent = `${appState.warmupDone.length} / ${DATA.WARMUPS.length}`;
 
     const exIds = getActiveExerciseIds();
     const container = document.getElementById('workout-exercises-container');
@@ -2184,7 +2181,8 @@
       const prog = computeExerciseProgression(ex, plan);
       const memoVal = appState.exerciseMemos[ex.id] || '';
       const curFeel = appState.todayExFeel[ex.id] || '';
-      const unitLabel = ex.seconds ? '秒數' : '次數';
+      const curFeelObj = DATA.FEEL_TAGS.find((ft) => ft.id === curFeel);
+      const unitLabel = ex.seconds ? '秒' : '次';
       const stepRepDelta = ex.seconds ? 15 : 1;
 
       logs.work.forEach((s) => {
@@ -2197,31 +2195,26 @@
 
       const quickProgActions = prog.lastKg && prog.lastKg > 0
         ? `<div style="display:flex; gap:4px; flex-shrink:0;">
-             <button type="button" class="btn btn-sm" style="min-height:28px; padding:2px 7px;" onclick="FitFlow.applyProgressionChoice('${ex.id}', ${prog.lastKg + 2.5}, ${prog.lastReps})">+2.5kg</button>
-             <button type="button" class="btn btn-sm" style="min-height:28px; padding:2px 7px;" onclick="FitFlow.applyProgressionChoice('${ex.id}', ${prog.lastKg}, ${prog.lastReps})">維持${prog.lastKg}</button>
+             <button type="button" class="btn btn-sm" style="min-height:28px; padding:2px 8px;" onclick="FitFlow.applyProgressionChoice('${ex.id}', ${prog.lastKg + 2.5}, ${prog.lastReps})">+2.5</button>
+             <button type="button" class="btn btn-sm" style="min-height:28px; padding:2px 8px;" onclick="FitFlow.applyProgressionChoice('${ex.id}', ${prog.lastKg}, ${prog.lastReps})">維持</button>
            </div>`
         : '';
 
       const progBannerHtml = `<div class="prog-banner ${prog.badgeClass}">
-        <div>
-          <div style="font-weight:700;">${escapeHtml(prog.headline)}</div>
-          <div class="data-label" style="font-size:0.7rem;">${escapeHtml(prog.detail)}</div>
-        </div>
+        <span style="font-weight:600;">${escapeHtml(prog.headline)}</span>
         ${quickProgActions}
       </div>`;
 
-      const rampHtml = logs.ramp.length > 0 ? `<div class="well" style="padding:6px 10px;">
-        <div class="data-label" style="margin-bottom:4px;">漸進熱身組 (Ramp-up)</div>
-        <div style="display:flex; gap:6px; flex-wrap:wrap;">
-          ${logs.ramp.map((r, rIdx) => `<button type="button" class="btn btn-sm ${r.done ? 'btn-primary' : ''}" onclick="FitFlow.toggleRampSet('${ex.id}', ${rIdx})">
-            ${r.label} ${r.kg}kg×${r.reps} ${r.done ? '✓' : ''}
-          </button>`).join('')}
-        </div>
+      const rampHtml = logs.ramp.length > 0 ? `<div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+        <span class="data-label" style="font-size:0.75rem;">熱身</span>
+        ${logs.ramp.map((r, rIdx) => `<button type="button" class="btn btn-sm ${r.done ? 'btn-primary' : ''}" style="min-height:30px; padding:2px 10px; font-size:0.75rem;" onclick="FitFlow.toggleRampSet('${ex.id}', ${rIdx})">
+          ${r.kg}kg×${r.reps}${r.done ? ' ✓' : ''}
+        </button>`).join('')}
       </div>` : '';
 
       const workRowsHtml = logs.work.map((s, sIdx) => `
         <div class="set-row ${s.done ? 'completed-row' : ''}">
-          <span class="mono-num data-label" style="text-align:center;">W${sIdx + 1}</span>
+          <span class="mono-num data-label" style="text-align:center; font-weight:600;">${sIdx + 1}</span>
           <div class="stepper-box">
             <button type="button" class="step-mini-btn" onclick="FitFlow.stepWorkSet('${ex.id}', ${sIdx}, 'kg', -2.5)" aria-label="減 2.5kg">−</button>
             <input type="number" inputmode="decimal" class="set-input" value="${s.kg}" step="0.5" min="0" max="1000" aria-label="重量 kg" onchange="FitFlow.updateWorkSet('${ex.id}', ${sIdx}, 'kg', this.value)">
@@ -2239,42 +2232,44 @@
 
       const feelChipsHtml = DATA.FEEL_TAGS.map((ft) => {
         const active = curFeel === ft.id;
-        return `<button type="button" class="filter-chip ${active ? 'active' : ''}" style="min-height:30px; padding:2px 10px; font-size:0.72rem;" onclick="FitFlow.setExerciseFeel('${ex.id}', '${ft.id}')">${ft.label}</button>`;
+        return `<button type="button" class="filter-chip ${active ? 'active' : ''}" style="min-height:30px; padding:2px 10px; font-size:0.75rem;" onclick="FitFlow.setExerciseFeel('${ex.id}', '${ft.id}')">${ft.label}</button>`;
       }).join('');
 
       const weightBadge = logs.work[0] && logs.work[0].kg > 0
         ? `${logs.work[0].kg} kg`
         : ex.oneRMKey === 'bodyweight'
-          ? '自重／活動度'
-          : '重量自填';
+          ? '自重'
+          : '自填';
+
+      const summaryPreview = [
+        curFeelObj ? curFeelObj.label : '',
+        memoVal ? `📝 ${memoVal}` : ''
+      ].filter(Boolean).join(' · ') || '個人設定與體感';
 
       return `<article class="ex-card">
         <div class="panel-header">
           <div>
             <div class="data-label">${escapeHtml(ex.cat)} · ${escapeHtml(ex.muscles)}</div>
-            <h3 class="subhead">${exIdx + 1}. ${escapeHtml(ex.name)} <span class="data-label">(${escapeHtml(ex.en)})</span></h3>
+            <h3 class="subhead">${exIdx + 1}. ${escapeHtml(ex.name)}</h3>
           </div>
           <span class="status-chip cyan">${weightBadge}</span>
         </div>
 
-        <!-- Landscape 2-Column Split Container (Stacks vertically in Portrait, Side-by-Side in Landscape!) -->
         <div class="ex-card-split">
           <div class="ex-card-left">
             ${progBannerHtml}
 
-            <div class="ex-diagram-strip" onclick="FitFlow.openExerciseModal('${ex.id}')" title="點擊開啟逆向運動學動態解析">
+            <div class="ex-diagram-strip" onclick="FitFlow.openExerciseModal('${ex.id}')" title="查看動作解析">
               <div class="pose-box">
-                ${drawExercise(ex, 0, { width: 118, height: 96 })}
-                <span class="pose-caption">起始 Setup</span>
+                ${drawExercise(ex, 0, { width: 114, height: 92 })}
+                <span class="pose-caption">起始</span>
               </div>
-              <span class="data-label" style="color:var(--primary);">▶ 動態圖解</span>
+              <span class="data-label" style="color:var(--primary); font-weight:600;">▶ 要領</span>
               <div class="pose-box">
-                ${drawExercise(ex, 1, { width: 118, height: 96 })}
-                <span class="pose-caption">終點 End</span>
+                ${drawExercise(ex, 1, { width: 114, height: 92 })}
+                <span class="pose-caption">終點</span>
               </div>
             </div>
-
-            <input type="text" class="memo-input" placeholder="器材設定/個人備忘（例：椅背第3格、握距食指壓環…）" value="${escapeHtml(memoVal)}" onchange="FitFlow.saveExerciseMemo('${ex.id}', this.value)">
           </div>
 
           <div class="ex-card-right">
@@ -2282,28 +2277,29 @@
 
             <div class="set-header-row">
               <span style="text-align:center;">組</span>
-              <span style="text-align:center;">重量 (kg)</span>
+              <span style="text-align:center;">kg</span>
               <span style="text-align:center;">${unitLabel}</span>
               <span style="text-align:center;">RPE</span>
               <span style="text-align:center;">完成</span>
             </div>
             <div class="set-list">${workRowsHtml}</div>
 
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
-              <div class="action-row">
-                <button type="button" class="btn btn-sm" onclick="FitFlow.addSetRow('${ex.id}')">+ 加一組</button>
-                <button type="button" class="btn btn-sm" onclick="FitFlow.removeSetRow('${ex.id}')">− 減一組</button>
-              </div>
-              <div class="action-row">
-                <button type="button" class="btn btn-sm" onclick="FitFlow.openSwapExercisePicker(${exIdx})">替換</button>
-                <button type="button" class="btn btn-sm" onclick="FitFlow.removeExerciseAt(${exIdx})">移除</button>
-              </div>
+            <div class="action-row">
+              <button type="button" class="btn btn-sm" onclick="FitFlow.addSetRow('${ex.id}')">+ 加組</button>
+              <button type="button" class="btn btn-sm" onclick="FitFlow.removeSetRow('${ex.id}')">− 減組</button>
             </div>
 
-            <div>
-              <div class="data-label" style="margin-bottom:4px;">今日體感（影響下次自動增重／維持判斷）：</div>
-              <div class="filter-scroll">${feelChipsHtml}</div>
-            </div>
+            <details class="card-more">
+              <summary><span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:190px;">${escapeHtml(summaryPreview)}</span></summary>
+              <div class="card-more-body">
+                <input type="text" class="memo-input" placeholder="器材備忘（例：椅背第 3 格、握距…）" value="${escapeHtml(memoVal)}" onchange="FitFlow.saveExerciseMemo('${ex.id}', this.value)">
+                <div class="filter-scroll">${feelChipsHtml}</div>
+                <div class="action-row">
+                  <button type="button" class="btn btn-sm" onclick="FitFlow.openSwapExercisePicker(${exIdx})">替換動作</button>
+                  <button type="button" class="btn btn-sm btn-danger" onclick="FitFlow.removeExerciseAt(${exIdx})">移除此項</button>
+                </div>
+              </div>
+            </details>
           </div>
         </div>
       </article>`;
@@ -2804,7 +2800,7 @@
 
     const countLbl = document.getElementById('library-count-label');
     if (countLbl) {
-      countLbl.textContent = `顯示 ${filtered.length} / 共 ${allEx.length} 項動作 · 含起始、終點與常見錯誤標記`;
+      countLbl.textContent = `${filtered.length} 項圖解動作`;
     }
 
     const grid = document.getElementById('library-grid');
@@ -2812,7 +2808,7 @@
 
     if (filtered.length === 0) {
       grid.innerHTML = `<div class="panel">
-        <p style="margin:0;">找不到符合「${escapeHtml(query)}」的動作，可清除關鍵字或點擊上方「+ 新增自訂動作」！</p>
+        <p style="margin:0;">找不到符合「${escapeHtml(query)}」的動作，可點擊右上角「+ 自訂」新增。</p>
       </div>`;
       return;
     }
@@ -2823,28 +2819,30 @@
       return `<article class="ex-card">
         <div class="panel-header">
           <div>
-            <span class="status-chip ${ex.isCustom ? 'amber' : 'cyan'}">${escapeHtml(ex.cat)}${ex.isCustom ? ' · 自訂' : ''}</span>
-            <h3 class="subhead" style="margin-top:4px;">${escapeHtml(ex.name)} <span class="data-label">(${escapeHtml(ex.en)})</span></h3>
+            <div class="data-label">${escapeHtml(ex.cat)} · ${escapeHtml(ex.muscles)}</div>
+            <h3 class="subhead" style="margin-top:2px;">${escapeHtml(ex.name)}</h3>
           </div>
-          <span class="data-label">${escapeHtml(ex.tempo)}</span>
+          ${ex.isCustom
+            ? `<span class="status-chip amber">自訂</span>`
+            : last
+              ? `<span class="status-chip sage">${last.kg > 0 ? `${last.kg}kg` : `${last.reps}${ex.seconds ? '秒' : '次'}`}</span>`
+              : `<span class="data-label">${escapeHtml(ex.tempo)}</span>`}
         </div>
-        <div class="data-label">目標肌群：${escapeHtml(ex.muscles)}</div>
-        ${last ? `<div class="data-label" style="color:var(--tertiary);">最近紀錄 (${last.date})：${last.kg > 0 ? `${last.kg}kg × ` : ''}${last.reps}${ex.seconds ? '秒' : '次'}</div>` : ''}
-        ${memo ? `<div class="well" style="font-size:0.8125rem; color:var(--warning);">備忘：${escapeHtml(memo)}</div>` : ''}
+        ${memo ? `<div class="data-label" style="color:var(--warning);">📝 ${escapeHtml(memo)}</div>` : ''}
         <div class="ex-diagram-strip" onclick="FitFlow.openExerciseModal('${ex.id}')">
           <div class="pose-box">
-            ${drawExercise(ex, 0, { width: 112, height: 92 })}
-            <span class="pose-caption">起始 Setup</span>
+            ${drawExercise(ex, 0, { width: 112, height: 90 })}
+            <span class="pose-caption">起始</span>
           </div>
-          <span class="data-label" style="color:var(--primary);">▶ 動態示範</span>
+          <span class="data-label" style="color:var(--primary); font-weight:600;">▶ 動態</span>
           <div class="pose-box">
-            ${drawExercise(ex, 1, { width: 112, height: 92 })}
-            <span class="pose-caption">終點 End</span>
+            ${drawExercise(ex, 1, { width: 112, height: 90 })}
+            <span class="pose-caption">終點</span>
           </div>
         </div>
         <div class="action-row">
-          <button type="button" class="btn btn-sm btn-primary" onclick="FitFlow.openExerciseModal('${ex.id}')">動作解析 / 備忘</button>
-          <button type="button" class="btn btn-sm" onclick="FitFlow.addExerciseToWorkout('${ex.id}')">+ 加入今日課表</button>
+          <button type="button" class="btn btn-sm btn-blue" onclick="FitFlow.openExerciseModal('${ex.id}')">動作要領</button>
+          <button type="button" class="btn btn-sm" onclick="FitFlow.addExerciseToWorkout('${ex.id}')">+ 加入課表</button>
           ${ex.isCustom ? `<button type="button" class="btn btn-sm btn-danger" onclick="FitFlow.deleteCustomExercise('${ex.id}')">刪除</button>` : ''}
         </div>
       </article>`;
@@ -3175,9 +3173,9 @@
       const el = document.getElementById(id);
       if (el) el.textContent = txt;
     };
-    setTxt('header-cycle-info', `W${p.currentWeek}/${p.totalWeeks} · 今日：${dec.activeDay.short} · 累積 ${appState.history.length} 筆`);
+    setTxt('header-cycle-info', `第 ${p.currentWeek}/${p.totalWeeks} 週 · ${dec.activeDay.short.replace(/^D\d+\s*/, '')}`);
     setTxt('cycle-phase-badge', phaseName);
-    setTxt('cycle-week-display', `W${p.currentWeek} / ${p.totalWeeks}`);
+    setTxt('cycle-week-display', `W${p.currentWeek}/${p.totalWeeks}`);
     setTxt('cycle-countdown-display', testWeek);
     setTxt('cycle-pct-display', `${pct}%`);
 
@@ -3185,7 +3183,7 @@
     if (bar) bar.style.width = `${pct}%`;
 
     const sbd = appState.oneRM.squat + appState.oneRM.bench + appState.oneRM.deadlift;
-    setTxt('rm-ratio-summary', `總和三大項 (SBD)：${sbd} kg · 有前次紀錄後將依 RPE 與睡眠自動決定增重或維持`);
+    setTxt('rm-ratio-summary', `三大項總和 ${sbd} kg`);
 
     renderHistoryTrendChart();
 
@@ -3339,10 +3337,10 @@
       const el = document.getElementById(id);
       if (el) el.textContent = txt;
     };
-    setTxt('nutri-goal-badge', `${goalObj.name}目標`);
-    setTxt('bmr-val', `${targets.bmr} kcal`);
-    setTxt('tdee-val', `${targets.tdee} kcal`);
-    setTxt('target-kcal-val', `${targets.targetKcal} kcal`);
+    setTxt('nutri-goal-badge', `${goalObj.name}`);
+    setTxt('bmr-val', `${targets.bmr}`);
+    setTxt('tdee-val', `${targets.tdee}`);
+    setTxt('target-kcal-val', `${targets.targetKcal}`);
 
     document.querySelectorAll('[data-diet]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.diet === appState.nutrition.dietMode);
@@ -3371,30 +3369,30 @@
 
     const meals = mealsForDate();
     const mealDefs = [
-      { key: 'breakfast', label: '早餐實攝' },
-      { key: 'lunch', label: '午餐實攝' },
-      { key: 'dinner', label: '晚餐實攝' },
-      { key: 'peri', label: '訓練前後加餐' }
+      { key: 'breakfast', label: '早餐' },
+      { key: 'lunch', label: '午餐' },
+      { key: 'dinner', label: '晚餐' },
+      { key: 'peri', label: '加餐' }
     ];
 
     const loggerWrap = document.getElementById('meal-logger-inputs');
     if (loggerWrap) {
-      loggerWrap.innerHTML = mealDefs.map((md) => {
+      const headerRow = `<div class="ios-meal-row" style="padding-top:0.45rem; padding-bottom:0.45rem;">
+        <span class="data-label" style="font-size:0.75rem;">餐別</span>
+        <span class="data-label" style="font-size:0.75rem; text-align:right; padding-right:34px;">熱量 kcal</span>
+        <span class="data-label" style="font-size:0.75rem; text-align:right; padding-right:34px;">蛋白質 g</span>
+      </div>`;
+      loggerWrap.innerHTML = headerRow + mealDefs.map((md) => {
         const cur = meals[md.key] || { kcal: 0, protein: 0 };
-        return `<div class="form-row">
-          <div class="field-group">
-            <label class="field-label" for="meal-kcal-${md.key}">${md.label} 熱量 (kcal)</label>
-            <div class="meal-input-with-calc">
-              <input type="text" inputmode="decimal" id="meal-kcal-${md.key}" class="input-ctrl mono-num" value="${cur.kcal}" onchange="FitFlow.updateMealIntake('${md.key}', 'kcal', this.value)">
-              <button type="button" class="calc-trigger-btn" onclick="FitFlow.openCalcModal('${md.key}', 'kcal')" aria-label="開啟${md.label}熱量加減計算機">🧮</button>
-            </div>
+        return `<div class="ios-meal-row">
+          <label class="ios-meal-title" for="meal-kcal-${md.key}">${md.label}</label>
+          <div class="meal-input-with-calc">
+            <input type="text" inputmode="decimal" id="meal-kcal-${md.key}" class="input-ctrl mono-num" value="${cur.kcal}" aria-label="${md.label}熱量" onchange="FitFlow.updateMealIntake('${md.key}', 'kcal', this.value)">
+            <button type="button" class="calc-trigger-btn" onclick="FitFlow.openCalcModal('${md.key}', 'kcal')" aria-label="開啟${md.label}熱量計算機">🧮</button>
           </div>
-          <div class="field-group">
-            <label class="field-label" for="meal-pro-${md.key}">${md.label} 蛋白質 (g)</label>
-            <div class="meal-input-with-calc">
-              <input type="text" inputmode="decimal" id="meal-pro-${md.key}" class="input-ctrl mono-num" value="${cur.protein}" onchange="FitFlow.updateMealIntake('${md.key}', 'protein', this.value)">
-              <button type="button" class="calc-trigger-btn" onclick="FitFlow.openCalcModal('${md.key}', 'protein')" aria-label="開啟${md.label}蛋白質加減計算機">🧮</button>
-            </div>
+          <div class="meal-input-with-calc">
+            <input type="text" inputmode="decimal" id="meal-pro-${md.key}" class="input-ctrl mono-num" value="${cur.protein}" aria-label="${md.label}蛋白質" onchange="FitFlow.updateMealIntake('${md.key}', 'protein', this.value)">
+            <button type="button" class="calc-trigger-btn" onclick="FitFlow.openCalcModal('${md.key}', 'protein')" aria-label="開啟${md.label}蛋白質計算機">🧮</button>
           </div>
         </div>`;
       }).join('');
@@ -3438,14 +3436,14 @@
     const wt = document.getElementById('water-progress-text');
     const wb = document.getElementById('water-progress-bar');
 
-    if (kt) kt.textContent = `${sumKcal} / ${targets.targetKcal} kcal (${kcalPct}%)`;
+    if (kt) kt.textContent = `${sumKcal} / ${targets.targetKcal} kcal`;
     if (kb) {
       kb.style.width = `${kcalPct}%`;
-      kb.className = `progress-fill ${sumKcal > targets.targetKcal * 1.1 ? 'error' : ''}`;
+      kb.className = `progress-fill ${sumKcal > targets.targetKcal * 1.1 ? 'error' : 'amber'}`;
     }
-    if (pt) pt.textContent = `${sumPro} / ${targets.targetProtein} g (${proPct}%)`;
+    if (pt) pt.textContent = `${sumPro} / ${targets.targetProtein} g`;
     if (pb) pb.style.width = `${proPct}%`;
-    if (wt) wt.textContent = `${water} / ${targets.targetWater} ml (${waterPct}%)`;
+    if (wt) wt.textContent = `${water} / ${targets.targetWater} ml`;
     if (wb) wb.style.width = `${waterPct}%`;
   }
 
@@ -3902,7 +3900,7 @@
         await Promise.all(keys.map((k) => caches.delete(k)));
       }
       await persistState();
-      showToast('同步完成，正在載入 v1.3 最新版本（所有紀錄完整保留）…');
+      showToast('同步完成，正在載入 v1.4 最新介面（所有紀錄完整保留）…');
       setTimeout(() => window.location.reload(), 700);
     } catch (e) {
       window.location.reload();
