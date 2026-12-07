@@ -284,30 +284,96 @@
   }
 
   /* ============================================================
-     2. AUTOMATIC DAILY SLEEP DATA INGESTION (URL / Clipboard / File)
+     2. DIRECT-TO-PHONE SLEEP DATA INGESTION (Clipboard / Local File / App Launch)
      ============================================================ */
+  function isStandaloneAppMode() {
+    return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true || window.location.protocol === 'file:';
+  }
+
+  function isIOSMobileBrowser() {
+    const ua = String(navigator.userAgent || '');
+    const isiOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    return isiOS && !isStandaloneAppMode();
+  }
+
   function normalizeSleepValue(raw) {
     if (raw === null || raw === undefined || raw === '') return null;
     const str = String(raw).trim();
-    // Format "7:30" or "7h30m" or "7小時30分"
+    // Format "07:25:30" (HH:MM:SS from Apple Health Duration)
+    const hmsColon = str.match(/^(\d{1,2})\s*[:：]\s*(\d{1,2})\s*[:：]\s*(\d{1,2}(?:\.\d+)?)$/);
+    if (hmsColon) {
+      const totalH = Number(hmsColon[1]) + Number(hmsColon[2]) / 60 + Number(hmsColon[3]) / 3600;
+      return totalH >= 1.5 && totalH <= 18 ? Math.round(totalH * 10) / 10 : null;
+    }
+    // Format "7:30" (HH:MM)
     const hmColon = str.match(/^(\d{1,2})\s*[:：]\s*(\d{1,2})$/);
     if (hmColon) {
-      return Math.round((Number(hmColon[1]) + Number(hmColon[2]) / 60) * 10) / 10;
+      const h = Number(hmColon[1]);
+      const m = Number(hmColon[2]);
+      if (h >= 2 && h <= 16 && m < 60) {
+        return Math.round((h + m / 60) * 10) / 10;
+      }
     }
-    const hmWords = str.match(/(\d{1,2})\s*(?:小時|hr|h)\s*(\d{1,2})?\s*(?:分鐘|分|min|m)?/i);
+    // Format "7h30m" or "7小時30分"
+    const hmWords = str.match(/(\d{1,2})\s*(?:小時|hr|hrs|h)\s*(\d{1,2})?\s*(?:分鐘|分|mins|min|m)?/i);
     if (hmWords) {
       const h = Number(hmWords[1]) || 0;
       const m = Number(hmWords[2]) || 0;
       return Math.round((h + m / 60) * 10) / 10;
     }
-    const num = Number(str);
+    const num = Number(str.replace(/,/g, ''));
     if (!Number.isFinite(num) || num <= 0) return null;
-    // If Apple Health Shortcut outputs total minutes (e.g. 450 mins = 7.5 hrs)
-    if (num > 24 && num <= 960) {
+    // iOS Shortcuts "Calculate Statistics -> Sum of Duration" outputs total SECONDS (e.g. 27000s = 7.5h)
+    if (num >= 3600 && num <= 64800) {
+      return Math.round((num / 3600) * 10) / 10;
+    }
+    // Total MINUTES (e.g. 450 mins = 7.5h)
+    if (num >= 90 && num <= 960) {
       return Math.round((num / 60) * 10) / 10;
     }
+    // Total HOURS (e.g. 7.5)
     if (num >= 2 && num <= 16) {
       return Math.round(num * 10) / 10;
+    }
+    return null;
+  }
+
+  function sumMultiLineAppleHealthSegments(raw) {
+    const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (lines.length < 2) return null;
+
+    // Check if every line is a duration token (HH:MM:SS, MM:SS, or raw seconds/minutes)
+    let totalSeconds = 0;
+    let validCount = 0;
+    for (const ln of lines) {
+      const cleaned = ln.replace(/^FITFLOW_SLEEP\s*[:：]\s*/i, '').trim();
+      if (!cleaned) continue;
+      const hms = cleaned.match(/^(\d{1,2}):(\d{2}):(\d{2}(?:\.\d+)?)$/);
+      if (hms) {
+        totalSeconds += Number(hms[1]) * 3600 + Number(hms[2]) * 60 + Number(hms[3]);
+        validCount++;
+        continue;
+      }
+      const ms = cleaned.match(/^(\d{1,2}):(\d{2})$/);
+      if (ms) {
+        // In multi-segment Apple Health Duration output, 2-part "42:15" is MM:SS
+        totalSeconds += Number(ms[1]) * 60 + Number(ms[2]);
+        validCount++;
+        continue;
+      }
+      if (/^\d+(?:\.\d+)?$/.test(cleaned)) {
+        const val = Number(cleaned);
+        // Individual sleep stage segment in seconds (30s to 18000s) vs minutes
+        totalSeconds += val > 180 ? val : val * 60;
+        validCount++;
+        continue;
+      }
+      return null;
+    }
+
+    if (validCount >= 2) {
+      const hrs = Math.round((totalSeconds / 3600) * 10) / 10;
+      if (hrs >= 2 && hrs <= 16) return hrs;
     }
     return null;
   }
@@ -344,7 +410,7 @@
     simulatedTelemetry = null;
     const today = getTodayStr();
     appState.telemetryDate = today;
-    appState.telemetry.syncSource = sourceLabel || '自動同步';
+    appState.telemetry.syncSource = sourceLabel || '本機直傳';
     appState.ignoreSleepDeferral = false;
     const score = computeReadiness(appState.telemetry);
     appState.telemetryHistory[today] = {
@@ -386,10 +452,9 @@
       hrv: rawHrv !== null && rawHrv !== '' ? Number(rawHrv) : NaN,
       rhr: rawRhr !== null && rawRhr !== '' ? Number(rawRhr) : NaN,
       bodyBattery: rawBb !== null && rawBb !== '' ? Number(rawBb) : NaN
-    }, 'Apple 健康捷徑自動同步');
+    }, '捷徑同步');
 
     if (ok) {
-      // Clean sleep params from URL so page reload doesn't re-overwrite manual edits
       ['sleep', 'sleepHours', 'sleep_min', 'hrv', 'rhr', 'bb', 'battery'].forEach((k) => searchParams.delete(k));
       const cleanQuery = searchParams.toString();
       const newUrl = window.location.pathname + (cleanQuery ? `?${cleanQuery}` : '');
@@ -402,35 +467,57 @@
 
   function parseFreeformSleepString(text) {
     const raw = String(text || '').trim();
-    if (!raw) return null;
+    if (!raw || raw.length > 8000) return null;
 
-    // Try JSON first
+    // 1. JSON payload
     if (raw.startsWith('{')) {
       try {
         const obj = JSON.parse(raw);
-        return {
-          sleepHours: normalizeSleepValue(obj.sleep ?? obj.sleepHours ?? obj.duration) ?? NaN,
-          hrv: Number(obj.hrv ?? NaN),
-          rhr: Number(obj.rhr ?? obj.restingHeartRate ?? NaN),
-          bodyBattery: Number(obj.bodyBattery ?? obj.bb ?? NaN)
-        };
+        const sh = normalizeSleepValue(obj.sleep ?? obj.sleepHours ?? obj.duration);
+        const hrv = Number(obj.hrv ?? NaN);
+        const rhr = Number(obj.rhr ?? obj.restingHeartRate ?? NaN);
+        const bb = Number(obj.bodyBattery ?? obj.bb ?? NaN);
+        if (sh === null && [hrv, rhr, bb].every(Number.isNaN)) return null;
+        return { sleepHours: sh ?? NaN, hrv, rhr, bodyBattery: bb };
       } catch (e) {}
     }
 
+    // 2. Tagged FITFLOW_SLEEP:[value] (supports seconds, minutes, hours, HH:MM:SS, or multi-line segments)
+    const tagMatch = raw.match(/FITFLOW_SLEEP\s*[:：=]\s*([^\s,;，；]+)/i);
     let sleepHours = NaN;
-    const hmMatch = raw.match(/(\d{1,2})\s*(?:小時|hr|h)\s*(\d{1,2})?\s*(?:分鐘|分|min|m)?/i);
-    const decSleepMatch = raw.match(/(?:睡眠|sleep)\s*[:：]?\s*(\d{1,2}(?:\.\d+)?)/i);
-    if (hmMatch) {
-      sleepHours = Math.round(((Number(hmMatch[1]) || 0) + (Number(hmMatch[2]) || 0) / 60) * 10) / 10;
-    } else if (decSleepMatch) {
-      sleepHours = normalizeSleepValue(decSleepMatch[1]) ?? NaN;
-    } else if (/^\d{1,3}(?:\.\d+)?$/.test(raw) || /^\d{1,2}:\d{2}$/.test(raw)) {
-      sleepHours = normalizeSleepValue(raw) ?? NaN;
+    if (tagMatch) {
+      const restAfterTag = raw.replace(/^.*FITFLOW_SLEEP\s*[:：=]\s*/i, '').trim();
+      const multiTagSum = sumMultiLineAppleHealthSegments(restAfterTag);
+      sleepHours = multiTagSum !== null ? multiTagSum : (normalizeSleepValue(tagMatch[1]) ?? NaN);
     }
 
-    const hrvMatch = raw.match(/hrv\s*[:：]?\s*(\d{2,3})/i) || raw.match(/心率變異[^\d]*(\d{2,3})/);
-    const rhrMatch = raw.match(/(?:rhr|靜息心率|安靜心率)\s*[:：]?\s*(\d{2,3})/i);
-    const bbMatch = raw.match(/(?:battery|bb|身體電量|電量)\s*[:：]?\s*(\d{1,3})/i);
+    // 3. Multi-line raw Apple Health Duration segments
+    if (Number.isNaN(sleepHours)) {
+      const multiSum = sumMultiLineAppleHealthSegments(raw);
+      if (multiSum !== null) sleepHours = multiSum;
+    }
+
+    // 4. Single-line or natural language formats
+    if (Number.isNaN(sleepHours)) {
+      const hmsSingle = raw.match(/^(\d{1,2}:\d{2}(?::\d{2})?)$/);
+      const numSingle = raw.match(/^\d{1,5}(?:\.\d+)?$/);
+      const hmMatch = raw.match(/(\d{1,2})\s*(?:小時|hr|hrs|h)\s*(\d{1,2})?\s*(?:分鐘|分|mins|min|m)?/i);
+      const kwSleepMatch = raw.match(/(?:睡眠|sleep|duration|持續時間)\s*[:：=]?\s*(\d{1,2}:\d{2}(?::\d{2})?|\d{1,5}(?:\.\d+)?)/i);
+
+      if (hmsSingle) {
+        sleepHours = normalizeSleepValue(hmsSingle[1]) ?? NaN;
+      } else if (numSingle) {
+        sleepHours = normalizeSleepValue(raw) ?? NaN;
+      } else if (kwSleepMatch) {
+        sleepHours = normalizeSleepValue(kwSleepMatch[1]) ?? NaN;
+      } else if (hmMatch) {
+        sleepHours = Math.round(((Number(hmMatch[1]) || 0) + (Number(hmMatch[2]) || 0) / 60) * 10) / 10;
+      }
+    }
+
+    const hrvMatch = raw.match(/hrv\s*[:：=]?\s*(\d{2,3})/i) || raw.match(/心率變異[^\d]*(\d{2,3})/);
+    const rhrMatch = raw.match(/(?:rhr|靜息心率|安靜心率)\s*[:：=]?\s*(\d{2,3})/i);
+    const bbMatch = raw.match(/(?:battery|bb|身體電量|電量)\s*[:：=]?\s*(\d{1,3})/i);
 
     const result = {
       sleepHours,
@@ -445,6 +532,47 @@
     return result;
   }
 
+  async function quickGrabPhoneSleep(fromModal) {
+    // Direct in-page clipboard grab — stays 100% inside the phone's installed App / local page!
+    if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
+      try {
+        const clipText = (await navigator.clipboard.readText()).trim();
+        const parsed = parseFreeformSleepString(clipText);
+        if (parsed) {
+          applyImportedSleepMetrics(parsed, '手機剪貼簿直載');
+          closeSleepSyncModal();
+          syncControlsFromState(true);
+          renderAll();
+          await persistState();
+          const rec = computeScheduleDecision();
+          showToast(`🌙 已直接載入睡眠 ${appState.telemetry.sleepHours}h · 今日排定：${rec.activeDay.short.replace(/^D\d+\s*/, '')}`);
+          return true;
+        }
+        if (fromModal) {
+          showToast('剪貼簿尚無睡眠數據，可於下方直接輸入時數或設定「捷徑」');
+          return false;
+        }
+      } catch (e) {
+        if (fromModal) {
+          showToast('請於下方輸入框點一下「貼上」或直接輸入睡眠時數');
+          return false;
+        }
+      }
+    }
+    // If clipboard was empty or permission needed, open the local sleep sheet right inside this page
+    openSleepSyncModal();
+    return false;
+  }
+
+  function copyCurrentSleepToBridge() {
+    const t = appState.telemetry;
+    const payload = `FITFLOW_SLEEP:${t.sleepHours},HRV:${t.hrv},RHR:${t.rhr}`;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(payload);
+    }
+    showToast('已複製睡眠數據！請回手機主畫面打開 FitFlow 點「⚡ 一鍵載入」');
+  }
+
   async function parseSleepFromClipboardOrInput() {
     const inputEl = document.getElementById('sleep-paste-input');
     let text = (inputEl?.value || '').trim();
@@ -454,24 +582,25 @@
         text = (await navigator.clipboard.readText()).trim();
         if (inputEl && text) inputEl.value = text;
       } catch (e) {
-        showToast('請在輸入框長按「貼上」睡眠摘要文字後再點自動抓取');
+        showToast('請在輸入框貼上或輸入睡眠時數（例：7.5）');
         return;
       }
     }
 
     const parsed = parseFreeformSleepString(text);
     if (!parsed) {
-      showToast('未偵測到有效睡眠時數（格式範例：7小時25分 HRV 70）');
+      showToast('請輸入有效睡眠時數（例：7.5 或 7小時20分）');
       return;
     }
 
-    applyImportedSleepMetrics(parsed, '剪貼簿智慧抓取');
+    applyImportedSleepMetrics(parsed, '手機頁面直載');
+    if (inputEl) inputEl.value = '';
     closeSleepSyncModal();
     syncControlsFromState(true);
     renderAll();
     persistState();
     const rec = computeScheduleDecision();
-    showToast(`🌙 已抓取睡眠 ${appState.telemetry.sleepHours}h！今日自動安排：${rec.activeDay.short}`);
+    showToast(`🌙 已載入睡眠 ${appState.telemetry.sleepHours}h · 今日排課：${rec.activeDay.short.replace(/^D\d+\s*/, '')}`);
   }
 
   function testAutoSleepIngest(sleepH, hrvVal, rhrVal) {
@@ -479,14 +608,14 @@
       sleepHours: sleepH,
       hrv: hrvVal,
       rhr: rhrVal
-    }, '自動睡眠排課測試');
+    }, '睡眠排課預覽');
     closeSleepSyncModal();
     syncControlsFromState(true);
     renderAll();
     persistState();
     switchTab('workout');
     const rec = computeScheduleDecision();
-    showToast(`🌙 已載入睡眠 ${sleepH}h (準備度 ${computeReadiness()} 分) → 排定：${rec.activeDay.title}`);
+    showToast(`🌙 已預覽睡眠 ${sleepH}h（準備度 ${computeReadiness()}）→ ${rec.activeDay.title}`);
   }
 
   function importSleepDataFile(event) {
@@ -510,16 +639,16 @@
                 score: computeReadiness(fakeTel),
                 hrv,
                 sleepHours: sh,
-                source: '檔案匯入'
+                source: '手機檔案'
               };
               if (d === getTodayStr() || count === arr.length - 1) {
-                applyImportedSleepMetrics({ sleepHours: sh, hrv, rhr: Number(row.rhr) || NaN }, '健康檔案自動匯入');
+                applyImportedSleepMetrics({ sleepHours: sh, hrv, rhr: Number(row.rhr) || NaN }, '手機睡眠檔直載');
               }
               count++;
             }
           });
         } else {
-          // CSV lines: date,sleepHours,hrv,rhr
+          // Try CSV lines: date,sleepHours,hrv,rhr
           const lines = text.split(/\r?\n/).filter(Boolean);
           lines.forEach((ln) => {
             const cols = ln.split(',').map((c) => c.replace(/^"|"$/g, '').trim());
@@ -532,26 +661,35 @@
                   score: computeReadiness(fakeTel),
                   hrv,
                   sleepHours: sh,
-                  source: 'CSV匯入'
+                  source: 'CSV直載'
                 };
-                applyImportedSleepMetrics({ sleepHours: sh, hrv, rhr: Number(cols[3]) || NaN }, 'CSV睡眠匯入');
+                applyImportedSleepMetrics({ sleepHours: sh, hrv, rhr: Number(cols[3]) || NaN }, '手機睡眠檔直載');
                 count++;
               }
             }
           });
+
+          // Also support plain text FitFlow_Sleep.txt saved by iPhone Shortcuts!
+          if (count === 0) {
+            const parsedPlain = parseFreeformSleepString(text);
+            if (parsedPlain && applyImportedSleepMetrics(parsedPlain, '手機睡眠檔直載')) {
+              count = 1;
+            }
+          }
         }
 
         if (count === 0) {
-          showToast('檔案中未找到有效的日期與睡眠時數欄位');
+          showToast('檔案中未找到有效的睡眠時數');
           return;
         }
         closeSleepSyncModal();
         syncControlsFromState(true);
         renderAll();
         await persistState();
-        showToast(`成功匯入 ${count} 筆每日睡眠紀錄並更新今日課表！`);
+        const rec = computeScheduleDecision();
+        showToast(`🌙 已從手機檔案載入睡眠 (${appState.telemetry.sleepHours}h) → ${rec.activeDay.short.replace(/^D\d+\s*/, '')}`);
       } catch (err) {
-        showToast('解析睡眠檔案失敗，請確認 CSV 或 JSON 格式');
+        showToast('讀取睡眠檔案失敗，請確認格式');
       } finally {
         event.target.value = '';
       }
@@ -559,11 +697,14 @@
     reader.readAsText(file, 'UTF-8');
   }
 
-  function openSleepSyncModal() {
-    const baseUrl = window.location.origin + window.location.pathname;
+  function openSleepSyncModal(showSafariRescue) {
     const urlBox = document.getElementById('sleep-shortcut-url-box');
     if (urlBox) {
-      urlBox.textContent = `${baseUrl}?sleep=[健康睡眠時數]&hrv=[HRV]&rhr=[靜息心率]`;
+      urlBox.textContent = 'FITFLOW_SLEEP:[健康睡眠持續時間總和]';
+    }
+    const rescueEl = document.getElementById('safari-redirect-rescue');
+    if (rescueEl) {
+      rescueEl.style.display = showSafariRescue ? 'grid' : 'none';
     }
     const modal = document.getElementById('sleep-sync-modal');
     if (modal) modal.classList.add('open');
@@ -575,14 +716,11 @@
   }
 
   function copySleepShortcutUrl() {
-    const baseUrl = (window.location.origin && window.location.origin !== 'null')
-      ? (window.location.origin + window.location.pathname)
-      : 'https://lee-yuxun.github.io/fitflow-ai/';
-    const template = `${baseUrl}?sleep=`;
+    const template = 'FITFLOW_SLEEP:';
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(template);
     }
-    showToast('已複製自動同步網址前綴！於 iPhone「捷徑」接上健康睡眠變數即可');
+    showToast('已複製「FITFLOW_SLEEP:」標籤！於捷徑接上睡眠持續時間並選「打開 App → FitFlow」即可');
   }
 
   /* ============================================================
@@ -1606,10 +1744,16 @@
     const srcText = simulatedTelemetry
       ? '模擬預覽'
       : appState.telemetryDate === getTodayStr()
-        ? `${appState.telemetry.syncSource || '已更新'}`
+        ? `${appState.telemetry.syncSource || '今日已載入'}`
         : '基準值';
     setTxt('telemetry-source', srcText);
     setTxt('sleep-sync-badge-line', `昨晚睡眠 ${t.sleepHours} 小時 · 準備度 ${score}`);
+
+    const morningPrompt = document.getElementById('morning-sleep-prompt');
+    if (morningPrompt) {
+      const needsTodaySleep = !simulatedTelemetry && appState.telemetryDate !== getTodayStr();
+      morningPrompt.style.display = needsTodaySleep ? 'flex' : 'none';
+    }
 
     const toggleEl = document.getElementById('auto-reg-toggle');
     const boxEl = document.getElementById('auto-reg-box');
@@ -3900,11 +4044,31 @@
         await Promise.all(keys.map((k) => caches.delete(k)));
       }
       await persistState();
-      showToast('同步完成，正在載入 v1.4 最新介面（所有紀錄完整保留）…');
+      showToast('同步完成，正在載入 v1.4.1 最新版（所有紀錄完整保留）…');
       setTimeout(() => window.location.reload(), 700);
     } catch (e) {
       window.location.reload();
     }
+  }
+
+  async function trySilentTaggedClipboardSleepIngest() {
+    // Automatically absorbs FITFLOW_SLEEP:... from clipboard on app wakeup when browser permits
+    if (appState.telemetryDate === getTodayStr()) return false;
+    if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') return false;
+    try {
+      const txt = (await navigator.clipboard.readText()).trim();
+      if (!/FITFLOW_SLEEP\s*[:：=]/i.test(txt)) return false;
+      const parsed = parseFreeformSleepString(txt);
+      if (parsed && applyImportedSleepMetrics(parsed, '捷徑自動直載')) {
+        syncControlsFromState(true);
+        renderAll();
+        await persistState();
+        const dec = computeScheduleDecision();
+        showToast(`🌙 已自動載入睡眠 ${appState.telemetry.sleepHours}h · 今日排課：${dec.activeDay.short.replace(/^D\d+\s*/, '')}`);
+        return true;
+      }
+    } catch (e) {}
+    return false;
   }
 
   async function initApp() {
@@ -3927,12 +4091,42 @@
     if (autoSleepImported) {
       await persistState();
       const dec = computeScheduleDecision();
-      showToast(`🌙 已自動載入睡眠 (${appState.telemetry.sleepHours} hr)，今日為您安排：${dec.activeDay.short}`);
+      if (isIOSMobileBrowser()) {
+        // User's old Shortcut used "Open URLs" and landed in Safari instead of their Home Screen App!
+        openSleepSyncModal(true);
+      } else {
+        showToast(`🌙 已自動載入睡眠 (${appState.telemetry.sleepHours} hr)，今日安排：${dec.activeDay.short.replace(/^D\d+\s*/, '')}`);
+      }
     } else if (actionParam === 'feedback') {
       openFeedbackQuickModal('');
     } else if (actionParam === 'sleep') {
-      openSleepSyncModal();
+      openSleepSyncModal(false);
+    } else {
+      trySilentTaggedClipboardSleepIngest();
     }
+
+    // Global paste listener so pasting sleep text anywhere inside the phone's page immediately applies it
+    document.addEventListener('paste', (ev) => {
+      const tag = ev.target?.tagName;
+      if ((tag === 'INPUT' || tag === 'TEXTAREA') && ev.target?.id !== 'sleep-paste-input') return;
+      const pasted = ev.clipboardData?.getData('text') || '';
+      const parsed = parseFreeformSleepString(pasted);
+      if (parsed && applyImportedSleepMetrics(parsed, '貼上直載')) {
+        ev.preventDefault();
+        closeSleepSyncModal();
+        syncControlsFromState(true);
+        renderAll();
+        persistState();
+        const dec = computeScheduleDecision();
+        showToast(`🌙 已載入睡眠 ${appState.telemetry.sleepHours}h · 今日排課：${dec.activeDay.short.replace(/^D\d+\s*/, '')}`);
+      }
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        trySilentTaggedClipboardSleepIngest();
+      }
+    });
 
     window.addEventListener('hashchange', () => {
       if (ingestSleepFromUrlParams()) {
@@ -3940,7 +4134,7 @@
         renderAll();
         persistState();
         const dec = computeScheduleDecision();
-        showToast(`🌙 已自動更新睡眠 (${appState.telemetry.sleepHours} hr) → 今日排課：${dec.activeDay.short}`);
+        showToast(`🌙 已更新睡眠 (${appState.telemetry.sleepHours} hr) → 今日排課：${dec.activeDay.short.replace(/^D\d+\s*/, '')}`);
       }
     });
 
@@ -4042,6 +4236,8 @@
     openSleepSyncModal,
     closeSleepSyncModal,
     copySleepShortcutUrl,
+    quickGrabPhoneSleep,
+    copyCurrentSleepToBridge,
     parseSleepFromClipboardOrInput,
     testAutoSleepIngest,
     importSleepDataFile,
