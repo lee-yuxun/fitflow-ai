@@ -1,7 +1,10 @@
 /* ============================================================
-   FitFlow AI — iPhone 17 長期記錄與迭代回饋核心引擎 (v1.2.0)
-   整合本機升級版：逆向運動學(IK)器材力線引擎、課表進行鎖定(Session Lock)、
-   Mifflin-St Jeor 活動量代謝模型、跨日餐食日曆、模擬預覽分離與雙向備份相容。
+   FitFlow AI — iPhone 17 長期記錄與迭代回饋核心引擎 (v1.3.0)
+   新增四大升級：
+   1. 智慧排課與漸進負荷引擎（依前次訓練表現自動增重/維持/保護，涵蓋重訓分化、有氧日、休息日）
+   2. iPhone 17 橫放雙欄分割畫面 (Landscape Split-View + 桌面橫放模擬)
+   3. 餐食熱量＆蛋白質內建加減乘除計算機（含直接算式解析）
+   4. 每日睡眠自動抓取（Apple 健康捷徑 URL 智慧單位換算、剪貼簿解析、批次匯入聯動排課）
    ============================================================ */
 
 (function () {
@@ -44,15 +47,29 @@
   function createDefaultState() {
     const today = getTodayStr();
     return {
-      schemaVersion: 3,
+      schemaVersion: 4,
       lastActiveDate: today,
       activeTab: 'workout',
       telemetrySubTab: 'readiness',
       historyChartMode: 'volume',
       desktopFrame: true,
+      desktopLandscape: false,
+      splitMode: 'ppl_cardio_7',
+      manualSlotId: null,
+      manualSlotDate: null,
+      ignoreSleepDeferral: false,
+      cardioDraft: { protocol: 'zone2', minutes: 40, avgHr: 135 },
       goal: 'hypertrophy',
       oneRM: { squat: 120, bench: 90, deadlift: 145, ohp: 60, bodyweight: 72 },
-      telemetry: { bodyBattery: 84, hrv: 72, sleepHours: 7.6, rhr: 53, doms: 3, autoRegulate: true },
+      telemetry: {
+        bodyBattery: 84,
+        hrv: 72,
+        sleepHours: 7.6,
+        rhr: 53,
+        doms: 3,
+        autoRegulate: true,
+        syncSource: '預設基準'
+      },
       telemetryDate: null,
       telemetryHistory: {},
       nutrition: {
@@ -96,6 +113,11 @@
   let modalRAF = null;
   let modalAnimPhase = 0;
 
+  // Calculator state
+  let calcMealKey = 'breakfast';
+  let calcFieldKey = 'kcal'; // 'kcal' | 'protein'
+  let calcExpression = '0';
+
   // Wall-clock accurate Rest Timer
   let restEndTime = 0;
   let restRemainingWhenPaused = 90;
@@ -112,7 +134,7 @@
   let feedbackFilter = 'open';
 
   /* ============================================================
-     1. DUAL-LAYER PERSISTENT STORAGE (IndexedDB + localStorage)
+     1. DUAL-LAYER PERSISTENT STORAGE
      ============================================================ */
   function openIDB() {
     return new Promise((resolve, reject) => {
@@ -173,6 +195,7 @@
     if (loaded.mealHistory && typeof loaded.mealHistory === 'object') merged.mealHistory = loaded.mealHistory;
     if (loaded.telemetryHistory && typeof loaded.telemetryHistory === 'object') merged.telemetryHistory = loaded.telemetryHistory;
     if (loaded.session && isValidDateStr(loaded.session.date)) merged.session = loaded.session;
+    if (!DATA.SPLIT_MODES[merged.splitMode]) merged.splitMode = 'ppl_cardio_7';
     if (![1.2, 1.4, 1.6, 1.8].includes(Number(merged.nutrition.activity))) {
       merged.nutrition.activity = 1.4;
     } else {
@@ -242,16 +265,961 @@
   function checkDailyRollover() {
     const today = getTodayStr();
     syncMealDates();
+    if (appState.manualSlotDate && appState.manualSlotDate !== today) {
+      appState.manualSlotId = null;
+      appState.manualSlotDate = null;
+      appState.ignoreSleepDeferral = false;
+    }
     if (appState.lastActiveDate && appState.lastActiveDate !== today) {
-      appState.waterMl = 0;
       appState.nutrition.waterMl = 0;
+      appState.ignoreSleepDeferral = false;
+      if (!appState.session) {
+        appState.setLogs = {};
+        appState.warmupDone = [];
+        appState.todayExFeel = {};
+      }
       appState.lastActiveDate = today;
       persistState();
     }
   }
 
   /* ============================================================
-     2. COMBINED EXERCISE CATALOG & BIOMECHANICAL IK RENDERER
+     2. AUTOMATIC DAILY SLEEP DATA INGESTION (URL / Clipboard / File)
+     ============================================================ */
+  function normalizeSleepValue(raw) {
+    if (raw === null || raw === undefined || raw === '') return null;
+    const str = String(raw).trim();
+    // Format "7:30" or "7h30m" or "7小時30分"
+    const hmColon = str.match(/^(\d{1,2})\s*[:：]\s*(\d{1,2})$/);
+    if (hmColon) {
+      return Math.round((Number(hmColon[1]) + Number(hmColon[2]) / 60) * 10) / 10;
+    }
+    const hmWords = str.match(/(\d{1,2})\s*(?:小時|hr|h)\s*(\d{1,2})?\s*(?:分鐘|分|min|m)?/i);
+    if (hmWords) {
+      const h = Number(hmWords[1]) || 0;
+      const m = Number(hmWords[2]) || 0;
+      return Math.round((h + m / 60) * 10) / 10;
+    }
+    const num = Number(str);
+    if (!Number.isFinite(num) || num <= 0) return null;
+    // If Apple Health Shortcut outputs total minutes (e.g. 450 mins = 7.5 hrs)
+    if (num > 24 && num <= 960) {
+      return Math.round((num / 60) * 10) / 10;
+    }
+    if (num >= 2 && num <= 16) {
+      return Math.round(num * 10) / 10;
+    }
+    return null;
+  }
+
+  function applyImportedSleepMetrics(metrics, sourceLabel) {
+    let changed = false;
+    if (Number.isFinite(metrics.sleepHours)) {
+      appState.telemetry.sleepHours = clamp(metrics.sleepHours, 3, 12);
+      changed = true;
+    }
+    if (Number.isFinite(metrics.hrv)) {
+      appState.telemetry.hrv = Math.round(clamp(metrics.hrv, 10, 150));
+      changed = true;
+    }
+    if (Number.isFinite(metrics.rhr)) {
+      appState.telemetry.rhr = Math.round(clamp(metrics.rhr, 38, 95));
+      changed = true;
+    }
+    if (Number.isFinite(metrics.bodyBattery)) {
+      appState.telemetry.bodyBattery = Math.round(clamp(metrics.bodyBattery, 5, 100));
+      changed = true;
+    } else if (Number.isFinite(metrics.sleepHours)) {
+      // Estimate morning Body Battery dynamically from sleep quality if not explicitly supplied
+      const estBB = Math.round(clamp((metrics.sleepHours / 8.0) * 86 + ((appState.telemetry.hrv - 65) * 0.4), 22, 98));
+      appState.telemetry.bodyBattery = estBB;
+    }
+    if (Number.isFinite(metrics.doms)) {
+      appState.telemetry.doms = Math.round(clamp(metrics.doms, 1, 10));
+      changed = true;
+    }
+
+    if (!changed) return false;
+
+    simulatedTelemetry = null;
+    const today = getTodayStr();
+    appState.telemetryDate = today;
+    appState.telemetry.syncSource = sourceLabel || '自動同步';
+    appState.ignoreSleepDeferral = false;
+    const score = computeReadiness(appState.telemetry);
+    appState.telemetryHistory[today] = {
+      score,
+      hrv: appState.telemetry.hrv,
+      sleepHours: appState.telemetry.sleepHours,
+      source: appState.telemetry.syncSource
+    };
+
+    // Reset unlocked setLogs so today's weights & schedule immediately adapt to new sleep!
+    if (!appState.session) {
+      appState.setLogs = {};
+      appState.manualSlotId = null;
+    }
+    return true;
+  }
+
+  function ingestSleepFromUrlParams() {
+    const searchParams = new URLSearchParams(window.location.search);
+    const hashStr = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : '';
+    const hashParams = new URLSearchParams(hashStr);
+    const getP = (k) => searchParams.get(k) ?? hashParams.get(k);
+
+    const rawSleep = getP('sleep') ?? getP('sleepHours') ?? getP('sleep_min');
+    const rawHrv = getP('hrv');
+    const rawRhr = getP('rhr');
+    const rawBb = getP('bb') ?? getP('battery');
+
+    if (rawSleep === null && rawHrv === null && rawRhr === null && rawBb === null) {
+      return false;
+    }
+
+    const sleepVal = getP('sleep_min') !== null && Number.isFinite(Number(getP('sleep_min')))
+      ? Math.round((Number(getP('sleep_min')) / 60) * 10) / 10
+      : normalizeSleepValue(rawSleep);
+
+    const ok = applyImportedSleepMetrics({
+      sleepHours: sleepVal !== null ? sleepVal : NaN,
+      hrv: rawHrv !== null && rawHrv !== '' ? Number(rawHrv) : NaN,
+      rhr: rawRhr !== null && rawRhr !== '' ? Number(rawRhr) : NaN,
+      bodyBattery: rawBb !== null && rawBb !== '' ? Number(rawBb) : NaN
+    }, 'Apple 健康捷徑自動同步');
+
+    if (ok) {
+      // Clean sleep params from URL so page reload doesn't re-overwrite manual edits
+      ['sleep', 'sleepHours', 'sleep_min', 'hrv', 'rhr', 'bb', 'battery'].forEach((k) => searchParams.delete(k));
+      const cleanQuery = searchParams.toString();
+      const newUrl = window.location.pathname + (cleanQuery ? `?${cleanQuery}` : '');
+      try {
+        window.history.replaceState({}, '', newUrl);
+      } catch (e) {}
+    }
+    return ok;
+  }
+
+  function parseFreeformSleepString(text) {
+    const raw = String(text || '').trim();
+    if (!raw) return null;
+
+    // Try JSON first
+    if (raw.startsWith('{')) {
+      try {
+        const obj = JSON.parse(raw);
+        return {
+          sleepHours: normalizeSleepValue(obj.sleep ?? obj.sleepHours ?? obj.duration) ?? NaN,
+          hrv: Number(obj.hrv ?? NaN),
+          rhr: Number(obj.rhr ?? obj.restingHeartRate ?? NaN),
+          bodyBattery: Number(obj.bodyBattery ?? obj.bb ?? NaN)
+        };
+      } catch (e) {}
+    }
+
+    let sleepHours = NaN;
+    const hmMatch = raw.match(/(\d{1,2})\s*(?:小時|hr|h)\s*(\d{1,2})?\s*(?:分鐘|分|min|m)?/i);
+    const decSleepMatch = raw.match(/(?:睡眠|sleep)\s*[:：]?\s*(\d{1,2}(?:\.\d+)?)/i);
+    if (hmMatch) {
+      sleepHours = Math.round(((Number(hmMatch[1]) || 0) + (Number(hmMatch[2]) || 0) / 60) * 10) / 10;
+    } else if (decSleepMatch) {
+      sleepHours = normalizeSleepValue(decSleepMatch[1]) ?? NaN;
+    } else if (/^\d{1,3}(?:\.\d+)?$/.test(raw) || /^\d{1,2}:\d{2}$/.test(raw)) {
+      sleepHours = normalizeSleepValue(raw) ?? NaN;
+    }
+
+    const hrvMatch = raw.match(/hrv\s*[:：]?\s*(\d{2,3})/i) || raw.match(/心率變異[^\d]*(\d{2,3})/);
+    const rhrMatch = raw.match(/(?:rhr|靜息心率|安靜心率)\s*[:：]?\s*(\d{2,3})/i);
+    const bbMatch = raw.match(/(?:battery|bb|身體電量|電量)\s*[:：]?\s*(\d{1,3})/i);
+
+    const result = {
+      sleepHours,
+      hrv: hrvMatch ? Number(hrvMatch[1]) : NaN,
+      rhr: rhrMatch ? Number(rhrMatch[1]) : NaN,
+      bodyBattery: bbMatch ? Number(bbMatch[1]) : NaN
+    };
+
+    if ([result.sleepHours, result.hrv, result.rhr, result.bodyBattery].every(Number.isNaN)) {
+      return null;
+    }
+    return result;
+  }
+
+  async function parseSleepFromClipboardOrInput() {
+    const inputEl = document.getElementById('sleep-paste-input');
+    let text = (inputEl?.value || '').trim();
+
+    if (!text && navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
+      try {
+        text = (await navigator.clipboard.readText()).trim();
+        if (inputEl && text) inputEl.value = text;
+      } catch (e) {
+        showToast('請在輸入框長按「貼上」睡眠摘要文字後再點自動抓取');
+        return;
+      }
+    }
+
+    const parsed = parseFreeformSleepString(text);
+    if (!parsed) {
+      showToast('未偵測到有效睡眠時數（格式範例：7小時25分 HRV 70）');
+      return;
+    }
+
+    applyImportedSleepMetrics(parsed, '剪貼簿智慧抓取');
+    closeSleepSyncModal();
+    syncControlsFromState(true);
+    renderAll();
+    persistState();
+    const rec = computeScheduleDecision();
+    showToast(`🌙 已抓取睡眠 ${appState.telemetry.sleepHours}h！今日自動安排：${rec.activeDay.short}`);
+  }
+
+  function testAutoSleepIngest(sleepH, hrvVal, rhrVal) {
+    applyImportedSleepMetrics({
+      sleepHours: sleepH,
+      hrv: hrvVal,
+      rhr: rhrVal
+    }, '自動睡眠排課測試');
+    closeSleepSyncModal();
+    syncControlsFromState(true);
+    renderAll();
+    persistState();
+    switchTab('workout');
+    const rec = computeScheduleDecision();
+    showToast(`🌙 已載入睡眠 ${sleepH}h (準備度 ${computeReadiness()} 分) → 排定：${rec.activeDay.title}`);
+  }
+
+  function importSleepDataFile(event) {
+    const file = event.target?.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (ev) => {
+      try {
+        const text = String(ev.target.result || '').trim();
+        let count = 0;
+        if (text.startsWith('{') || text.startsWith('[')) {
+          const data = JSON.parse(text);
+          const arr = Array.isArray(data) ? data : (data.sleepHistory || [data]);
+          arr.forEach((row) => {
+            const d = row.date || getTodayStr();
+            const sh = normalizeSleepValue(row.sleep ?? row.sleepHours ?? row.duration);
+            if (isValidDateStr(d) && sh !== null) {
+              const hrv = Number(row.hrv) || appState.telemetry.hrv;
+              const fakeTel = Object.assign({}, appState.telemetry, { sleepHours: sh, hrv });
+              appState.telemetryHistory[d] = {
+                score: computeReadiness(fakeTel),
+                hrv,
+                sleepHours: sh,
+                source: '檔案匯入'
+              };
+              if (d === getTodayStr() || count === arr.length - 1) {
+                applyImportedSleepMetrics({ sleepHours: sh, hrv, rhr: Number(row.rhr) || NaN }, '健康檔案自動匯入');
+              }
+              count++;
+            }
+          });
+        } else {
+          // CSV lines: date,sleepHours,hrv,rhr
+          const lines = text.split(/\r?\n/).filter(Boolean);
+          lines.forEach((ln) => {
+            const cols = ln.split(',').map((c) => c.replace(/^"|"$/g, '').trim());
+            if (isValidDateStr(cols[0])) {
+              const sh = normalizeSleepValue(cols[1]);
+              if (sh !== null) {
+                const hrv = Number(cols[2]) || appState.telemetry.hrv;
+                const fakeTel = Object.assign({}, appState.telemetry, { sleepHours: sh, hrv });
+                appState.telemetryHistory[cols[0]] = {
+                  score: computeReadiness(fakeTel),
+                  hrv,
+                  sleepHours: sh,
+                  source: 'CSV匯入'
+                };
+                applyImportedSleepMetrics({ sleepHours: sh, hrv, rhr: Number(cols[3]) || NaN }, 'CSV睡眠匯入');
+                count++;
+              }
+            }
+          });
+        }
+
+        if (count === 0) {
+          showToast('檔案中未找到有效的日期與睡眠時數欄位');
+          return;
+        }
+        closeSleepSyncModal();
+        syncControlsFromState(true);
+        renderAll();
+        await persistState();
+        showToast(`成功匯入 ${count} 筆每日睡眠紀錄並更新今日課表！`);
+      } catch (err) {
+        showToast('解析睡眠檔案失敗，請確認 CSV 或 JSON 格式');
+      } finally {
+        event.target.value = '';
+      }
+    };
+    reader.readAsText(file, 'UTF-8');
+  }
+
+  function openSleepSyncModal() {
+    const baseUrl = window.location.origin + window.location.pathname;
+    const urlBox = document.getElementById('sleep-shortcut-url-box');
+    if (urlBox) {
+      urlBox.textContent = `${baseUrl}?sleep=[健康睡眠時數]&hrv=[HRV]&rhr=[靜息心率]`;
+    }
+    const modal = document.getElementById('sleep-sync-modal');
+    if (modal) modal.classList.add('open');
+  }
+
+  function closeSleepSyncModal() {
+    const modal = document.getElementById('sleep-sync-modal');
+    if (modal) modal.classList.remove('open');
+  }
+
+  function copySleepShortcutUrl() {
+    const baseUrl = (window.location.origin && window.location.origin !== 'null')
+      ? (window.location.origin + window.location.pathname)
+      : 'https://lee-yuxun.github.io/fitflow-ai/';
+    const template = `${baseUrl}?sleep=`;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(template);
+    }
+    showToast('已複製自動同步網址前綴！於 iPhone「捷徑」接上健康睡眠變數即可');
+  }
+
+  /* ============================================================
+     3. SMART SCHEDULE PLANNER (Strength Split + Cardio + Rest + Auto-Progression)
+     ============================================================ */
+  function getSplitConfig() {
+    return DATA.SPLIT_MODES[appState.splitMode] || DATA.SPLIT_MODES.ppl_cardio_7;
+  }
+
+  function inferNextSlotIndexFromHistory(days) {
+    if (!appState.history || appState.history.length === 0) return { idx: 0, lastRecord: null, completedToday: false };
+    const last = appState.history[appState.history.length - 1];
+    const completedToday = last.date === getTodayStr();
+
+    if (last.slotId) {
+      const foundIdx = days.findIndex((d) => d.slotId === last.slotId);
+      if (foundIdx >= 0) {
+        return {
+          idx: (foundIdx + 1) % days.length,
+          lastRecord: last,
+          completedToday
+        };
+      }
+    }
+
+    // Infer from exercise categories if legacy history entry had no slotId
+    const exIds = (last.exercises || []).map((e) => e.id);
+    if (last.sessionType === 'cardio') {
+      const cIdx = days.findIndex((d) => d.type === 'cardio');
+      if (cIdx >= 0) return { idx: (cIdx + 1) % days.length, lastRecord: last, completedToday };
+    }
+    if (last.sessionType === 'rest') {
+      return { idx: 0, lastRecord: last, completedToday };
+    }
+    if (exIds.includes('bench_press') && !exIds.includes('back_squat')) {
+      const pullIdx = days.findIndex((d) => d.slotId === 'pull' || d.slotId === 'lower_a');
+      if (pullIdx >= 0) return { idx: pullIdx, lastRecord: last, completedToday };
+    }
+    return { idx: appState.history.length % days.length, lastRecord: last, completedToday };
+  }
+
+  function computeScheduleDecision() {
+    const split = getSplitConfig();
+    const days = split.days;
+    const { idx: nextIdx, lastRecord, completedToday } = inferNextSlotIndexFromHistory(days);
+    const plannedDay = days[nextIdx] || days[0];
+
+    const t = currentTelemetry();
+    const score = computeReadiness(t);
+    const lowSleep = t.sleepHours < 6.0;
+    const poorReadiness = score < 50;
+
+    let aiRecommendedDay = plannedDay;
+    let deferredStrengthDay = null;
+    let reasonParts = [];
+
+    if (lastRecord) {
+      reasonParts.push(`前次紀錄（${lastRecord.date}）已完成【${lastRecord.slotTitle || lastRecord.goalName}】${completedToday ? '（今日已打卡，預覽下一輪課表）' : ''}`);
+    } else {
+      reasonParts.push('尚無前次打卡紀錄，從週期第 1 日主項開始建立基準');
+    }
+
+    // Sleep & Readiness protective intervention
+    const isPlannedStrength = plannedDay.type === 'strength' || plannedDay.type === 'goal_strength';
+    if (appState.telemetry.autoRegulate && isPlannedStrength && (lowSleep || poorReadiness) && !appState.ignoreSleepDeferral && !appState.session) {
+      const recoveryCandidate = days.find((d) => d.type === 'rest') || days.find((d) => d.type === 'cardio') || plannedDay;
+      aiRecommendedDay = recoveryCandidate;
+      deferredStrengthDay = plannedDay;
+      reasonParts.push(`⚠️ 因昨晚睡眠 ${t.sleepHours} hr / 準備度 ${score} 分偏低，AI 自動將今日改排為【${recoveryCandidate.short}】保護神經與關節，原定【${plannedDay.short}】順延至睡飽再練！`);
+    } else if (isPlannedStrength) {
+      if (t.sleepHours >= 7.0 && score >= 75) {
+        reasonParts.push(`昨晚睡眠 ${t.sleepHours} hr 恢復充足（準備度 ${score} 分），今日排定【${plannedDay.short}】，前次達標動作自動漸進增加重量 (+2.5kg)！`);
+      } else {
+        reasonParts.push(`昨晚睡眠 ${t.sleepHours} hr（準備度 ${score} 分），今日按循環排定【${plannedDay.short}】，建議以「維持前次重量、鞏固動作控制」為主。`);
+      }
+    } else if (plannedDay.type === 'cardio') {
+      reasonParts.push(`依據重訓與心肺交替原則，今日排定【${plannedDay.title}】促進粒線體燃脂與主動排酸恢復。`);
+    } else {
+      reasonParts.push(`連續訓練後進入【${plannedDay.title}】，透過睡眠與蛋白質補充完成肌纖維超量恢復。`);
+    }
+
+    // Check if user manually tapped a day pill today (or locked an active workout session)
+    let activeDay = aiRecommendedDay;
+    let isManualOverride = false;
+    if (appState.session && appState.session.slotId) {
+      const locked = days.find((d) => d.slotId === appState.session.slotId);
+      if (locked) activeDay = locked;
+    } else if (appState.manualSlotId && appState.manualSlotDate === getTodayStr()) {
+      const manual = days.find((d) => d.slotId === appState.manualSlotId);
+      if (manual) {
+        activeDay = manual;
+        isManualOverride = manual.slotId !== aiRecommendedDay.slotId;
+      }
+    }
+
+    return {
+      days,
+      plannedDay,
+      aiRecommendedDay,
+      activeDay,
+      deferredStrengthDay,
+      isManualOverride,
+      reasonText: reasonParts.join('；')
+    };
+  }
+
+  function changeSplitMode(modeKey) {
+    if (!DATA.SPLIT_MODES[modeKey]) return;
+    if (appState.session && !confirm('切換排課循環將重設目前尚未儲存的當次勾選，確定切換？')) {
+      document.getElementById('split-mode-select').value = appState.splitMode;
+      return;
+    }
+    clearWorkout();
+    appState.splitMode = modeKey;
+    appState.manualSlotId = null;
+    appState.customExercises = null;
+    renderWorkoutTab();
+    persistState();
+    showToast(`已切換排課模式：${DATA.SPLIT_MODES[modeKey].name}`);
+  }
+
+  function selectScheduleSlot(slotId) {
+    if (appState.session && appState.session.slotId !== slotId) {
+      if (!confirm('目前已有勾選進行中的組數，切換日程將清空本次未儲存勾選，確定切換？')) return;
+      clearWorkout();
+    }
+    appState.manualSlotId = slotId;
+    appState.manualSlotDate = getTodayStr();
+    appState.customExercises = null;
+    appState.setLogs = {};
+
+    const split = getSplitConfig();
+    const chosen = split.days.find((d) => d.slotId === slotId);
+    if (chosen && chosen.type === 'cardio' && chosen.cardioProtocol) {
+      setCardioProtocol(chosen.cardioProtocol, true);
+    }
+    renderWorkoutTab();
+    persistState();
+  }
+
+  function toggleForcePlannedStrength() {
+    appState.ignoreSleepDeferral = !appState.ignoreSleepDeferral;
+    appState.manualSlotId = null;
+    if (!appState.session) appState.setLogs = {};
+    renderWorkoutTab();
+    persistState();
+    showToast(appState.ignoreSleepDeferral ? '已恢復原定重訓日（系統將自動適度保護組數與重量）' : '已交由 AI 依睡眠保護排課');
+  }
+
+  // Per-Exercise Auto-Progression Engine (Increase Weight vs Maintain Weight vs Protect Joint)
+  function findLastDetailedExerciseEntry(exId) {
+    for (let i = appState.history.length - 1; i >= 0; i--) {
+      const h = appState.history[i];
+      if (Array.isArray(h.exercises)) {
+        const found = h.exercises.find((e) => e.id === exId && Array.isArray(e.sets) && e.sets.length > 0);
+        if (found) {
+          return { session: h, exLog: found };
+        }
+      }
+    }
+    return null;
+  }
+
+  function hasRelatedJointWarning(ex, joints) {
+    if (!Array.isArray(joints) || joints.includes('無不適')) return false;
+    if (['胸部', '肩部', '手臂'].includes(ex.cat)) {
+      return joints.some((j) => ['前肩/肩袖', '手肘', '手腕', '上背/頸椎'].includes(j));
+    }
+    if (['背部'].includes(ex.cat)) {
+      return joints.some((j) => ['手肘', '手腕', '下背/腰椎', '前肩/肩袖'].includes(j));
+    }
+    if (['下肢腿臀'].includes(ex.cat)) {
+      return joints.some((j) => ['下背/腰椎', '髖關節/鼠蹊', '膝蓋', '腳踝'].includes(j));
+    }
+    return false;
+  }
+
+  function computeExerciseProgression(ex, plan) {
+    const goalObj = DATA.GOALS[plan.goal];
+    const baseReps = ex.seconds || (plan.goal === 'mobility' ? 8 : (parseInt(goalObj.reps, 10) || 8));
+    const baseKg = calcWorkingWeight(ex, goalObj);
+    const prev = findLastDetailedExerciseEntry(ex.id);
+
+    if (!prev) {
+      return {
+        action: 'init',
+        kg: baseKg,
+        reps: baseReps,
+        lastKg: null,
+        lastReps: null,
+        lastDate: null,
+        badgeClass: 'hold',
+        headline: baseKg > 0 ? `首次基準 ${baseKg} kg` : '自重／活動度基準',
+        detail: baseKg > 0 ? '尚無此動作歷史紀錄，依 1RM 與目標百分比換算起始重量' : '專注全程核心張力與關節控制'
+      };
+    }
+
+    const sets = prev.exLog.sets;
+    let topSet = sets[0];
+    let rpeSum = 0;
+    sets.forEach((s) => {
+      rpeSum += (Number(s.rpe) || 8);
+      if ((s.kg || 0) * (1 + (s.reps || 1) / 30) >= (topSet.kg || 0) * (1 + (topSet.reps || 1) / 30)) {
+        topSet = s;
+      }
+    });
+    const avgRpe = Math.round((rpeSum / sets.length) * 10) / 10;
+    const lastKg = Number(topSet.kg) || 0;
+    const lastReps = Number(topSet.reps) || baseReps;
+    const lastFeel = prev.exLog.feel;
+    const jointWarn = lastFeel === 'joint' || hasRelatedJointWarning(ex, prev.session.joints);
+
+    const t = currentTelemetry();
+    const score = computeReadiness(t);
+
+    // Timed or pure bodyweight exercise progression
+    if (ex.seconds || lastKg === 0) {
+      const canAddRep = !ex.seconds && !jointWarn && avgRpe <= 8.2 && score >= 70 && t.sleepHours >= 6.8;
+      const nextReps = canAddRep ? Math.min(50, lastReps + 1) : lastReps;
+      return {
+        action: canAddRep ? 'up' : 'hold',
+        kg: 0,
+        reps: nextReps,
+        lastKg: 0,
+        lastReps,
+        lastDate: prev.session.date,
+        badgeClass: canAddRep ? 'up' : 'hold',
+        headline: canAddRep ? `📈 漸進增加次數 (${lastReps} → ${nextReps} 次)` : `⚖️ 維持 ${lastReps} ${ex.seconds ? '秒' : '次'}`,
+        detail: `前次 (${prev.session.date.slice(5)}) 完成 ${sets.length} 組 @RPE ${avgRpe}`
+      };
+    }
+
+    // Weighted exercise progression: Protect/Deload vs Increase (+2.5kg) vs Maintain
+    if (jointWarn || avgRpe >= 9.5 || t.sleepHours < 6.0 || score < 52) {
+      const reducedKg = Math.max(10, Math.min(lastKg - 2.5, Math.round((lastKg * 0.925) / 2.5) * 2.5));
+      return {
+        action: 'deload',
+        kg: reducedKg,
+        reps: lastReps,
+        lastKg,
+        lastReps,
+        lastDate: prev.session.date,
+        badgeClass: 'deload',
+        headline: `🛡️ 保護微調 ${reducedKg} kg（原 ${lastKg} kg）`,
+        detail: jointWarn
+          ? `前次 (${prev.session.date.slice(5)}) 標記關節緊繃/代償，自動微降重量確保安全力線`
+          : `前次 RPE ${avgRpe} 偏高或今日睡眠/準備度偏低，適度降載避免過度訓練`
+      };
+    }
+
+    const targetSetsMin = Math.max(2, goalObj.sets - 1);
+    const readyToProgress = !plan.deload &&
+      sets.length >= targetSetsMin &&
+      avgRpe <= 8.2 &&
+      lastFeel !== 'heavy' &&
+      t.sleepHours >= 6.8 &&
+      score >= 72;
+
+    if (readyToProgress) {
+      const nextKg = Math.round((lastKg + 2.5) * 10) / 10;
+      return {
+        action: 'up',
+        kg: nextKg,
+        reps: lastReps,
+        lastKg,
+        lastReps,
+        lastDate: prev.session.date,
+        badgeClass: 'up',
+        headline: `📈 建議增加重量 +2.5 kg（${lastKg} → ${nextKg} kg）`,
+        detail: `前次 (${prev.session.date.slice(5)}) 完成 ${sets.length} 組×${lastReps} @RPE ${avgRpe} 且昨晚睡眠充足`
+      };
+    }
+
+    return {
+      action: 'hold',
+      kg: lastKg,
+      reps: lastReps,
+      lastKg,
+      lastReps,
+      lastDate: prev.session.date,
+      badgeClass: 'hold',
+      headline: `⚖️ 建議維持重量 ${lastKg} kg × ${lastReps} 次`,
+      detail: `前次 (${prev.session.date.slice(5)}) @RPE ${avgRpe}${t.sleepHours < 6.8 ? ` · 睡眠 ${t.sleepHours}h` : ''}，今日穩固動作控制與組數`
+    };
+  }
+
+  function applyProgressionChoice(exId, targetKg, targetReps) {
+    const log = appState.setLogs[exId];
+    if (!log) return;
+    lockWorkout();
+    log.work.forEach((w) => {
+      w.kg = targetKg;
+      if (targetReps) w.reps = targetReps;
+    });
+    // Recompute ramp sets if barbell >= 30kg
+    let previousKg = 0;
+    log.ramp = targetKg >= 30 ? [20, targetKg * 0.5, targetKg * 0.75].flatMap((weight, index) => {
+      const rounded = Math.max(20, Math.round(weight / 2.5) * 2.5);
+      if (rounded <= previousKg || rounded >= targetKg) return [];
+      previousKg = rounded;
+      return [{ label: ['空槓', '50%', '75%'][index], kg: rounded, reps: [10, 5, 3][index], done: false }];
+    }) : [];
+    renderWorkoutTab();
+    persistState();
+    showToast(`已套用 ${targetKg} kg 至工作組`);
+  }
+
+  /* ============================================================
+     4. CARDIO DAY & REST DAY WORKFLOWS
+     ============================================================ */
+  function setCardioProtocol(protoId, skipRender) {
+    const p = DATA.CARDIO_PROTOCOLS[protoId];
+    if (!p) return;
+    appState.cardioDraft = {
+      protocol: p.id,
+      minutes: p.minutes,
+      avgHr: p.targetHr
+    };
+    if (!skipRender) {
+      renderWorkoutTab();
+      persistState();
+    }
+  }
+
+  function stepCardioField(field, delta) {
+    if (field === 'minutes') {
+      appState.cardioDraft.minutes = clamp((appState.cardioDraft.minutes || 35) + delta, 5, 180);
+    } else if (field === 'avgHr') {
+      appState.cardioDraft.avgHr = clamp((appState.cardioDraft.avgHr || 135) + delta, 80, 205);
+    }
+    renderWorkoutTab();
+    persistState();
+  }
+
+  function updateCardioField(field, val) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return;
+    if (field === 'minutes') appState.cardioDraft.minutes = clamp(Math.round(n), 5, 180);
+    if (field === 'avgHr') appState.cardioDraft.avgHr = clamp(Math.round(n), 80, 205);
+    renderWorkoutTab();
+    persistState();
+  }
+
+  function estimateCardioKcal() {
+    const p = DATA.CARDIO_PROTOCOLS[appState.cardioDraft.protocol] || DATA.CARDIO_PROTOCOLS.zone2;
+    const weightFactor = (appState.nutrition.weight || 72) / 70;
+    const hrFactor = clamp((appState.cardioDraft.avgHr || p.targetHr) / p.targetHr, 0.8, 1.25);
+    return Math.round(appState.cardioDraft.minutes * p.kcalPerMin * weightFactor * hrFactor);
+  }
+
+  function completeCardioSession() {
+    const dec = computeScheduleDecision();
+    const p = DATA.CARDIO_PROTOCOLS[appState.cardioDraft.protocol] || DATA.CARDIO_PROTOCOLS.zone2;
+    const kcal = estimateCardioKcal();
+    const today = getTodayStr();
+
+    // Also include any completed optional core/mobility sets if user checked them off
+    const extraEx = getActiveExerciseIds().flatMap((id) => {
+      const ex = findExercise(id);
+      const sets = (appState.setLogs[id]?.work || []).filter((s) => s.done);
+      if (!ex || !sets.length) return [];
+      return [{ id: ex.id, name: ex.name, unit: ex.seconds ? '秒' : '次', sets }];
+    });
+
+    const extraSummary = extraEx.length
+      ? ' ＋ 輔助：' + extraEx.map((e) => `${e.name}(${e.sets.length}組)`).join('、')
+      : '';
+
+    appState.history.push({
+      id: Date.now(),
+      date: today,
+      sessionType: 'cardio',
+      slotId: dec.activeDay.slotId,
+      slotTitle: dec.activeDay.short,
+      goalName: `有氧日 · ${p.name}`,
+      readiness: computeReadiness(),
+      hrv: appState.telemetry.hrv,
+      doneSets: 1 + extraEx.reduce((s, e) => s + e.sets.length, 0),
+      totalVolume: 0,
+      volumeType: 'external',
+      rating: 5,
+      joints: ['無不適'],
+      note: `時長 ${appState.cardioDraft.minutes} 分鐘 · 平均心率 ${appState.cardioDraft.avgHr} bpm · 預估消耗 ${kcal} kcal`,
+      summary: `${p.name} ${appState.cardioDraft.minutes} 分鐘 (HR ${appState.cardioDraft.avgHr} bpm / 約 ${kcal} kcal)${extraSummary}`,
+      exercises: extraEx
+    });
+
+    clearWorkout();
+    appState.manualSlotId = null;
+    renderAll();
+    persistState();
+    showToast(`✓ 已完成今日有氧紀錄（約消耗 ${kcal} kcal），明日將自動推進至下一訓練日！`);
+  }
+
+  function completeRestDayCheckIn() {
+    const dec = computeScheduleDecision();
+    const today = getTodayStr();
+
+    appState.history.push({
+      id: Date.now(),
+      date: today,
+      sessionType: 'rest',
+      slotId: dec.activeDay.slotId,
+      slotTitle: dec.activeDay.short,
+      goalName: '休息與超量恢復日',
+      readiness: computeReadiness(),
+      hrv: appState.telemetry.hrv,
+      doneSets: 0,
+      totalVolume: 0,
+      volumeType: 'external',
+      rating: 5,
+      joints: ['無不適'],
+      note: `昨晚睡眠 ${appState.telemetry.sleepHours} hr · 完成神經與肌肉超量恢復打卡`,
+      summary: '執行完全休息／輕度筋膜放鬆與營養回充',
+      exercises: []
+    });
+
+    clearWorkout();
+    appState.manualSlotId = null;
+    renderAll();
+    persistState();
+    showToast('✓ 已完成休息日打卡！明日將依恢復狀態自動排入下一主項訓練');
+  }
+
+  /* ============================================================
+     5. BUILT-IN NUTRITION ARITHMETIC CALCULATOR (+ / - / * / /)
+     ============================================================ */
+  function evaluateMathExpr(rawExpr) {
+    const cleaned = String(rawExpr ?? '')
+      .replace(/[＋]/g, '+')
+      .replace(/[－−–]/g, '-')
+      .replace(/[×✕xX]/g, '*')
+      .replace(/[÷]/g, '/')
+      .replace(/[^0-9.+\-*/]/g, '');
+
+    if (!cleaned) return 0;
+
+    // Tokenize numbers and operators (+, -, *, /) safely without eval()
+    const tokens = [];
+    let numBuf = '';
+    for (let i = 0; i < cleaned.length; i++) {
+      const ch = cleaned[i];
+      if ((ch >= '0' && ch <= '9') || ch === '.') {
+        if (ch === '.' && numBuf.includes('.')) continue;
+        numBuf += ch;
+      } else if ('+-*/'.includes(ch)) {
+        if (numBuf === '' && (ch === '+' || ch === '-') && (tokens.length === 0 || typeof tokens[tokens.length - 1] === 'string')) {
+          numBuf = ch;
+        } else {
+          if (numBuf !== '' && numBuf !== '+' && numBuf !== '-') {
+            tokens.push(Number(numBuf));
+          }
+          numBuf = '';
+          if (tokens.length > 0 && typeof tokens[tokens.length - 1] === 'number') {
+            tokens.push(ch);
+          }
+        }
+      }
+    }
+    if (numBuf !== '' && numBuf !== '+' && numBuf !== '-') {
+      tokens.push(Number(numBuf));
+    }
+    while (tokens.length > 0 && typeof tokens[tokens.length - 1] === 'string') {
+      tokens.pop();
+    }
+    if (tokens.length === 0) return 0;
+
+    // Pass 1: * and /
+    const pass1 = [tokens[0]];
+    for (let i = 1; i < tokens.length; i += 2) {
+      const op = tokens[i];
+      const nextVal = tokens[i + 1];
+      if (!Number.isFinite(nextVal)) break;
+      if (op === '*') {
+        pass1[pass1.length - 1] = pass1[pass1.length - 1] * nextVal;
+      } else if (op === '/') {
+        pass1[pass1.length - 1] = nextVal === 0 ? pass1[pass1.length - 1] : pass1[pass1.length - 1] / nextVal;
+      } else {
+        pass1.push(op, nextVal);
+      }
+    }
+
+    // Pass 2: + and -
+    let acc = pass1[0];
+    for (let i = 1; i < pass1.length; i += 2) {
+      const op = pass1[i];
+      const nextVal = pass1[i + 1];
+      if (op === '+') acc += nextVal;
+      if (op === '-') acc -= nextVal;
+    }
+
+    if (!Number.isFinite(acc)) return 0;
+    return Math.max(0, Math.round(acc * 10) / 10);
+  }
+
+  const MEAL_NAMES = {
+    breakfast: '早餐實攝',
+    lunch: '午餐實攝',
+    dinner: '晚餐實攝',
+    peri: '訓練前後加餐'
+  };
+
+  function openCalcModal(mealKey, fieldKey) {
+    calcMealKey = MEAL_NAMES[mealKey] ? mealKey : 'breakfast';
+    calcFieldKey = fieldKey === 'protein' ? 'protein' : 'kcal';
+    const curMeals = mealsForDate();
+    const startVal = curMeals[calcMealKey]?.[calcFieldKey] || 0;
+    calcExpression = String(startVal);
+    renderCalcModalUI();
+    const modal = document.getElementById('calc-modal');
+    if (modal) modal.classList.add('open');
+  }
+
+  function closeCalcModal() {
+    const modal = document.getElementById('calc-modal');
+    if (modal) modal.classList.remove('open');
+  }
+
+  function switchCalcTarget(mealKey, fieldKey) {
+    // Auto-save current expression before switching if user had something evaluated
+    calcMealKey = mealKey;
+    calcFieldKey = fieldKey;
+    const curMeals = mealsForDate();
+    calcExpression = String(curMeals[calcMealKey]?.[calcFieldKey] || 0);
+    renderCalcModalUI();
+  }
+
+  function pressCalcKey(key) {
+    if (key === 'CLEAR') {
+      calcExpression = '0';
+    } else if (key === 'BACK') {
+      calcExpression = calcExpression.length > 1 ? calcExpression.slice(0, -1) : '0';
+    } else if ('+-*/'.includes(key)) {
+      if ('+-*/'.includes(calcExpression.slice(-1))) {
+        calcExpression = calcExpression.slice(0, -1) + key;
+      } else {
+        calcExpression += key;
+      }
+    } else if (key === '.') {
+      const parts = calcExpression.split(/[+\-*/]/);
+      const lastNum = parts[parts.length - 1];
+      if (!lastNum.includes('.')) calcExpression += '.';
+    } else {
+      if (calcExpression === '0') calcExpression = key;
+      else calcExpression += key;
+    }
+    renderCalcModalUI();
+  }
+
+  function addCalcQuickDelta(deltaStr) {
+    if (calcExpression === '0' && deltaStr.startsWith('+')) {
+      calcExpression = deltaStr.slice(1);
+    } else {
+      calcExpression += deltaStr;
+    }
+    renderCalcModalUI();
+  }
+
+  function renderCalcModalUI() {
+    const unit = calcFieldKey === 'kcal' ? 'kcal' : 'g';
+    const fieldTitle = calcFieldKey === 'kcal' ? '熱量 (kcal)' : '蛋白質 (g)';
+    const titleEl = document.getElementById('calc-target-title');
+    if (titleEl) titleEl.textContent = `${MEAL_NAMES[calcMealKey]} · ${fieldTitle}`;
+
+    const targetsWrap = document.getElementById('calc-target-chips');
+    if (targetsWrap) {
+      const items = [];
+      ['breakfast', 'lunch', 'dinner', 'peri'].forEach((mk) => {
+        const shortM = MEAL_NAMES[mk].slice(0, 2);
+        items.push({ mk, fk: 'kcal', lbl: `${shortM}熱量` });
+        items.push({ mk, fk: 'protein', lbl: `${shortM}蛋白` });
+      });
+      targetsWrap.innerHTML = items.map((it) => {
+        const active = it.mk === calcMealKey && it.fk === calcFieldKey;
+        return `<button type="button" class="filter-chip ${active ? 'active' : ''}" onclick="FitFlow.switchCalcTarget('${it.mk}', '${it.fk}')">${it.lbl}</button>`;
+      }).join('');
+    }
+
+    const quickWrap = document.getElementById('calc-quick-deltas');
+    if (quickWrap) {
+      const deltas = calcFieldKey === 'kcal'
+        ? [
+            { lbl: '+50 kcal', d: '+50' },
+            { lbl: '+100 kcal', d: '+100' },
+            { lbl: '+165 雞胸', d: '+165' },
+            { lbl: '+280 白飯', d: '+280' },
+            { lbl: '−50 少吃', d: '-50' },
+            { lbl: '−100 少飯', d: '-100' }
+          ]
+        : [
+            { lbl: '+7g (1顆蛋)', d: '+7' },
+            { lbl: '+14g (豆漿)', d: '+14' },
+            { lbl: '+25g (乳清)', d: '+25' },
+            { lbl: '+33g (雞胸)', d: '+33' },
+            { lbl: '−5g', d: '-5' }
+          ];
+      quickWrap.innerHTML = deltas.map((x) =>
+        `<button type="button" class="filter-chip" onclick="FitFlow.addCalcQuickDelta('${x.d}')">${x.lbl}</button>`
+      ).join('');
+    }
+
+    const prettyExpr = calcExpression
+      .replace(/\*/g, ' × ')
+      .replace(/\//g, ' ÷ ')
+      .replace(/\+/g, ' + ')
+      .replace(/-/g, ' − ');
+    const val = evaluateMathExpr(calcExpression);
+
+    const fEl = document.getElementById('calc-formula-display');
+    const rEl = document.getElementById('calc-result-display');
+    if (fEl) fEl.textContent = prettyExpr || '0';
+    if (rEl) rEl.textContent = `= ${Math.round(val)} ${unit}`;
+  }
+
+  function applyCalcResult(closeAfter) {
+    const val = Math.round(evaluateMathExpr(calcExpression));
+    const maxBound = calcFieldKey === 'kcal' ? 4000 : 400;
+    const clamped = clamp(val, 0, maxBound);
+    const meals = mealsForDate(true);
+    if (!meals[calcMealKey]) meals[calcMealKey] = { kcal: 0, protein: 0 };
+    meals[calcMealKey][calcFieldKey] = clamped;
+    calcExpression = String(clamped);
+
+    renderNutritionTab();
+    renderCalcModalUI();
+    persistState();
+
+    if (closeAfter) {
+      closeCalcModal();
+      showToast(`已寫入 ${MEAL_NAMES[calcMealKey]}：${clamped} ${calcFieldKey === 'kcal' ? 'kcal' : 'g'}`);
+    } else {
+      showToast(`已更新為 ${clamped}，可點上方標籤切換下一餐繼續算！`);
+    }
+  }
+
+  /* ============================================================
+     6. COMBINED EXERCISE CATALOG & BIOMECHANICAL IK RENDERER
      ============================================================ */
   function getAllExercises() {
     const customList = (appState.userExercises || []).map((u) => {
@@ -391,7 +1359,7 @@
       const plate = refId === 'conv_deadlift' ? 8.5 : 3.6;
       equipment += dot([grip[0] - 9, grip[1]], plate) + dot([grip[0] + 9, grip[1]], plate);
     } else if (kind === 'db') {
-      const dumbbell = ([x, y]) => line([x - 5, y], [x + 5, y]) + dot([x - 5, y], 2.3) + dot([x + 5, y], 2.3);
+      const dumbbell = ([x, y]) => line([x - 5, y], [x + 5, y]) + dot([x - 5, y], 2.3) + dot([x - 5 + 10, y], 2.3);
       equipment = dumbbell(hand);
       if (model.mirrorArms) equipment += dumbbell([2 * shoulder[0] - hand[0], hand[1]]);
     } else if (model.seat === 'leg_press') {
@@ -436,34 +1404,27 @@
   }
 
   function getExerciseLastPerformance(exId) {
-    for (let i = appState.history.length - 1; i >= 0; i--) {
-      const session = appState.history[i];
-      if (Array.isArray(session.exercises)) {
-        const found = session.exercises.find((x) => x.id === exId && Array.isArray(x.sets) && x.sets.length > 0);
-        if (found) {
-          let topSet = found.sets[0];
-          found.sets.forEach((s) => {
-            if (s.kg * (1 + s.reps / 30) > topSet.kg * (1 + topSet.reps / 30)) {
-              topSet = s;
-            }
-          });
-          const e1rm = topSet.kg > 0 ? Math.round(topSet.kg * (1 + topSet.reps / 30)) : 0;
-          return {
-            date: session.date,
-            kg: topSet.kg,
-            reps: topSet.reps,
-            rpe: topSet.rpe || 8,
-            e1rm: e1rm,
-            feel: found.feel || null
-          };
-        }
+    const found = findLastDetailedExerciseEntry(exId);
+    if (!found) return null;
+    let topSet = found.exLog.sets[0];
+    found.exLog.sets.forEach((s) => {
+      if ((s.kg || 0) * (1 + (s.reps || 1) / 30) > (topSet.kg || 0) * (1 + (topSet.reps || 1) / 30)) {
+        topSet = s;
       }
-    }
-    return null;
+    });
+    const e1rm = topSet.kg > 0 ? Math.round(topSet.kg * (1 + topSet.reps / 30)) : 0;
+    return {
+      date: found.session.date,
+      kg: topSet.kg,
+      reps: topSet.reps,
+      rpe: topSet.rpe || 8,
+      e1rm,
+      feel: found.exLog.feel || null
+    };
   }
 
   /* ============================================================
-     3. NAVIGATION, DESKTOP PREVIEW & TOAST
+     7. NAVIGATION, LANDSCAPE SIMULATOR & TOAST
      ============================================================ */
   function switchTab(tabId, skipSave) {
     syncMealDates();
@@ -499,15 +1460,38 @@
 
   function toggleDesktopFrame() {
     appState.desktopFrame = !appState.desktopFrame;
+    if (!appState.desktopFrame) appState.desktopLandscape = false;
     applyDesktopFrameClass();
+    requestAnimationFrame(() => {
+      renderHistoryTrendChart();
+      renderTelemetryChart();
+    });
     persistState();
+  }
+
+  function toggleDesktopLandscape() {
+    appState.desktopFrame = true;
+    appState.desktopLandscape = !appState.desktopLandscape;
+    applyDesktopFrameClass();
+    requestAnimationFrame(() => {
+      renderHistoryTrendChart();
+      renderTelemetryChart();
+    });
+    persistState();
+    showToast(appState.desktopLandscape ? '已切換為 iPhone 17 橫放雙欄分割顯示' : '已切換回 iPhone 17 直放單手顯示');
   }
 
   function applyDesktopFrameClass() {
     document.body.classList.toggle('iphone17-frame-mode', !!appState.desktopFrame);
+    document.body.classList.toggle('desktop-landscape-sim', !!(appState.desktopFrame && appState.desktopLandscape));
     const btn = document.getElementById('toggle-frame-btn');
     if (btn) {
       btn.textContent = appState.desktopFrame ? '切換全寬檢視' : '切換 iPhone 17 機身模擬';
+    }
+    const orientBtn = document.getElementById('toggle-orient-btn');
+    if (orientBtn) {
+      orientBtn.textContent = appState.desktopLandscape ? '🔄 切換直放畫面' : '🔄 模擬橫放畫面';
+      orientBtn.classList.toggle('btn-primary', !!appState.desktopLandscape);
     }
   }
 
@@ -519,11 +1503,11 @@
     text.textContent = msg;
     banner.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => banner.classList.remove('show'), 2500);
+    toastTimer = setTimeout(() => banner.classList.remove('show'), 2700);
   }
 
   /* ============================================================
-     4. SCREEN WAKE LOCK
+     8. SCREEN WAKE LOCK
      ============================================================ */
   async function toggleWakeLock() {
     const btn = document.getElementById('wakelock-btn');
@@ -553,7 +1537,7 @@
           btn.classList.add('btn-primary');
           btn.textContent = '螢幕常亮：開';
         }
-        showToast('已開啟螢幕常亮，組間看圖解不暗屏');
+        showToast('已開啟螢幕常亮，橫放看圖解或組間不暗屏');
       }
     } catch (e) {
       showToast('無法啟用螢幕常亮（低耗電模式下可能受限）');
@@ -561,7 +1545,7 @@
   }
 
   /* ============================================================
-     5. READINESS SCORE & NON-DESTRUCTIVE TELEMETRY SIMULATION
+     9. READINESS SCORE & TELEMETRY DISPLAYS
      ============================================================ */
   function currentTelemetry() {
     return simulatedTelemetry || appState.telemetry;
@@ -580,26 +1564,30 @@
 
   function getRegulationMode(score) {
     if (!appState.telemetry.autoRegulate) {
-      return { mode: 'normal', factor: 1.0, label: '自動調節已關閉 (100%)', chipClass: 'cyan', title: '手動模式 — 維持原定 100% 課表' };
+      return { mode: 'normal', factor: 1.0, label: '手動 100%', chipClass: 'cyan', title: '手動模式 — 維持原定 100% 課表' };
     }
     if (score >= 75) {
-      return { mode: 'normal', factor: 1.0, label: '100% 正常執行', chipClass: 'sage', title: '生理準備度極佳 — 執行 100% 課表容量' };
+      return { mode: 'normal', factor: 1.0, label: '可漸進增重', chipClass: 'sage', title: '睡眠與準備度極佳 — 執行漸進超負荷' };
     }
     if (score >= 50) {
-      return { mode: 'deload', factor: 0.8, label: '減少工作組數', chipClass: 'amber', title: '中度疲勞警示 — 減少工作組數' };
+      return { mode: 'deload', factor: 0.8, label: '維持重量/微減組', chipClass: 'amber', title: '中度疲勞 — 維持原重量並減少 1 組工作組' };
     }
-    return { mode: 'recovery', factor: 0.5, label: '切換活動度修復', chipClass: 'error', title: '高壓疲勞警戒 — 建議切換為關節活動度與筋膜修復' };
+    return { mode: 'recovery', factor: 0.5, label: '保護改排恢復', chipClass: 'error', title: '睡眠或恢復不足 — AI 介入保護排課' };
   }
 
   function updateTelemetryDisplays() {
-    const score = computeReadiness();
-    const reg = getRegulationMode(score);
     const t = currentTelemetry();
+    const score = computeReadiness(t);
+    const reg = getRegulationMode(score);
 
     const hdrVal = document.getElementById('header-readiness-val');
     if (hdrVal) {
       hdrVal.textContent = `${score} 分`;
       hdrVal.style.color = score >= 75 ? 'var(--tertiary)' : score >= 50 ? 'var(--warning)' : 'var(--error)';
+    }
+    const hdrSleep = document.getElementById('header-sleep-mini');
+    if (hdrSleep) {
+      hdrSleep.textContent = `🌙 ${t.sleepHours}h`;
     }
 
     const telBadge = document.getElementById('telemetry-readiness-badge');
@@ -618,14 +1606,14 @@
 
     const minutes = Math.round(t.sleepHours * 60);
     setTxt('stage-duration', `${Math.floor(minutes / 60)} 小時 ${minutes % 60} 分`);
-    setTxt(
-      'telemetry-source',
-      simulatedTelemetry
-        ? '模擬預覽 · 不列入趨勢'
-        : appState.telemetryDate === getTodayStr()
-          ? '今日手動輸入'
-          : '目前顯示預設值或上次輸入'
-    );
+
+    const srcText = simulatedTelemetry
+      ? '模擬預覽 · 不列入趨勢'
+      : appState.telemetryDate === getTodayStr()
+        ? `今日已同步 (${appState.telemetry.syncSource || '手動輸入'})`
+        : '目前顯示預設值或上次輸入';
+    setTxt('telemetry-source', srcText);
+    setTxt('sleep-sync-badge-line', `🌙 昨晚睡眠 ${t.sleepHours} hr · ${srcText}`);
 
     const toggleEl = document.getElementById('auto-reg-toggle');
     const boxEl = document.getElementById('auto-reg-box');
@@ -635,21 +1623,32 @@
       boxEl.textContent = t.autoRegulate ? '✓' : '';
     }
 
-    const stays = appState.session || (appState.customExercises && reg.mode === 'recovery');
-    setTxt(
-      'reg-status-title',
-      appState.session
-        ? '本次訓練已開始，維持目前課表'
-        : stays
-          ? '準備度偏低，保留自訂動作並調整組數'
-          : reg.title
-    );
+    setTxt('reg-status-title', appState.session ? '本次訓練已開練鎖定，維持當次課表' : reg.title);
     const chip = document.getElementById('reg-status-chip');
     if (chip) {
-      chip.textContent = stays ? '保留目前動作' : reg.label;
+      chip.textContent = appState.session ? '進行中鎖定' : reg.label;
       chip.className = `status-chip ${reg.chipClass}`;
     }
-    setTxt('reg-status-desc', `Body Battery ${t.bodyBattery} · HRV ${t.hrv} ms · 睡眠 ${t.sleepHours} hr · RHR ${t.rhr} bpm · DOMS ${t.doms}/10`);
+    setTxt('reg-status-desc', `生理指標：睡眠 ${t.sleepHours} hr · Body Battery ${t.bodyBattery} · HRV ${t.hrv} ms · RHR ${t.rhr} bpm · 痠痛 ${t.doms}/10`);
+
+    // Render recent 5 days sleep mini log
+    const miniSleep = document.getElementById('sleep-history-mini-list');
+    if (miniSleep) {
+      const entries = Object.entries(appState.telemetryHistory || {})
+        .sort((a, b) => b[0].localeCompare(a[0]))
+        .slice(0, 5);
+      if (entries.length === 0) {
+        miniSleep.innerHTML = `<span class="data-label">尚無跨日睡眠歷史紀錄；設定 Apple 健康捷徑或調整上方數值後將自動累積。</span>`;
+      } else {
+        miniSleep.innerHTML = `<div class="data-label" style="color:var(--primary);">最近睡眠與準備度紀錄：</div>` +
+          entries.map(([d, e]) =>
+            `<div class="data-label" style="display:flex; justify-content:space-between;">
+              <span>${escapeHtml(d)} (${escapeHtml(e.source || '紀錄')})</span>
+              <span class="mono-num">睡眠 ${e.sleepHours ?? '—'}h · HRV ${e.hrv}ms · R:${e.score}</span>
+            </div>`
+          ).join('');
+      }
+    }
   }
 
   function updateTelemetryValue(key, value) {
@@ -657,11 +1656,15 @@
     const bounds = { bodyBattery: [5, 100], hrv: [10, 150], sleepHours: [3, 12], rhr: [38, 95], doms: [1, 10] };
     simulatedTelemetry = null;
     appState.telemetry[key] = clamp(value, ...bounds[key]);
+    appState.telemetry.syncSource = '手動登記';
     appState.telemetryDate = getTodayStr();
     appState.telemetryHistory[appState.telemetryDate] = {
       score: computeReadiness(),
-      hrv: appState.telemetry.hrv
+      hrv: appState.telemetry.hrv,
+      sleepHours: appState.telemetry.sleepHours,
+      source: '手動登記'
     };
+    if (!appState.session) appState.setLogs = {};
     syncControlsFromState(true);
     updateTelemetryDisplays();
     renderWorkoutTab();
@@ -682,6 +1685,7 @@
   function toggleAutoRegulate() {
     appState.telemetry.autoRegulate = !appState.telemetry.autoRegulate;
     if (simulatedTelemetry) simulatedTelemetry.autoRegulate = appState.telemetry.autoRegulate;
+    if (!appState.session) appState.setLogs = {};
     updateTelemetryDisplays();
     renderWorkoutTab();
     persistState();
@@ -694,29 +1698,31 @@
       recovery: { bodyBattery: 26, hrv: 34, sleepHours: 4.8, rhr: 68, doms: 8 }
     };
     simulatedTelemetry = Object.assign({}, appState.telemetry, values[preset] || values.optimal);
+    if (!appState.session) appState.setLogs = {};
     syncControlsFromState(true);
     updateTelemetryDisplays();
     renderWorkoutTab();
     renderTelemetryChart();
-    showToast('已套用模擬預覽（不覆寫真實趨勢紀錄）');
+    showToast('已套用模擬預覽（課表與建議重量已即時聯動預覽）');
   }
 
   function clearTelemetryPreset() {
     simulatedTelemetry = null;
+    if (!appState.session) appState.setLogs = {};
     syncControlsFromState(true);
     updateTelemetryDisplays();
     renderWorkoutTab();
     renderTelemetryChart();
-    showToast('已結束模擬，恢復顯示個人設定');
+    showToast('已結束模擬，恢復真實睡眠與恢復設定');
   }
 
   /* ============================================================
-     6. ZERO-CDN RETINA CANVAS CHART ENGINE
+     10. ZERO-CDN RETINA CANVAS CHART ENGINE
      ============================================================ */
   function drawDualLineChart(canvas, labels, seriesA, seriesB) {
     if (!canvas || !canvas.parentElement) return;
     const rect = canvas.parentElement.getBoundingClientRect();
-    const width = Math.max(260, rect.width || 340);
+    const width = Math.max(250, rect.width || 340);
     const height = Math.max(170, rect.height || 200);
     const dpr = window.devicePixelRatio || 2;
 
@@ -899,31 +1905,43 @@
       return;
     }
 
-    const sessions = appState.history.slice(-10);
-    if (sessions.length === 0) {
-      if (emptyHint) emptyHint.textContent = '儲存第一筆訓練後，此處將自動繪製真實外加重量總量曲線';
+    const strengthSessions = appState.history.filter((h) => h.sessionType !== 'rest' && h.sessionType !== 'cardio').slice(-10);
+    if (strengthSessions.length === 0) {
+      if (emptyHint) emptyHint.textContent = '儲存重訓紀錄後，此處將自動繪製外加重量總量進步曲線';
       drawDualLineChart(canvas, ['尚未記錄'], { label: '外加重量總量 (kg)', data: [0], color: '#63c7d6' }, null);
       return;
     }
-    if (emptyHint) emptyHint.textContent = `顯示最近 ${sessions.length} 次訓練外加重量總量變化`;
-    const labels = sessions.map((s) => s.date.slice(5));
-    const vols = sessions.map((s) => s.totalVolume || 0);
+    if (emptyHint) emptyHint.textContent = `顯示最近 ${strengthSessions.length} 次重訓外加重量總量變化`;
+    const labels = strengthSessions.map((s) => s.date.slice(5));
+    const vols = strengthSessions.map((s) => s.totalVolume || 0);
     drawDualLineChart(canvas, labels, { label: '外加重量總量 (kg)', data: vols, color: '#63c7d6' }, null);
   }
 
   /* ============================================================
-     7. WORKOUT TAB (Session Locking, Timed Sets, Steppers, Memos)
+     11. WORKOUT TAB RENDERER (Adaptive Schedule + Landscape Split Cards)
      ============================================================ */
   function workoutPlan() {
     if (appState.session) return appState.session;
+    const dec = computeScheduleDecision();
+    const activeDay = dec.activeDay;
     const mode = getRegulationMode(computeReadiness()).mode;
-    const goal = mode === 'recovery' ? 'mobility' : appState.goal;
+
+    let defaultExList = activeDay.exercises;
+    if (activeDay.type === 'goal_strength' || !defaultExList || defaultExList.length === 0) {
+      defaultExList = DATA.GOALS[appState.goal].exercises;
+    }
+
+    const goalKey = activeDay.type === 'rest' ? 'mobility' : appState.goal;
+
     return {
-      goal,
-      deload: mode === 'deload',
+      goal: goalKey,
+      slotId: activeDay.slotId,
+      slotTitle: activeDay.short,
+      dayType: activeDay.type === 'goal_strength' ? 'strength' : activeDay.type,
+      deload: mode === 'deload' || (mode === 'recovery' && appState.ignoreSleepDeferral),
       exercises: (Array.isArray(appState.customExercises) && appState.customExercises.length > 0)
         ? appState.customExercises
-        : DATA.GOALS[goal].exercises
+        : defaultExList
     };
   }
 
@@ -936,10 +1954,13 @@
     const plan = workoutPlan();
     appState.session = {
       goal: plan.goal,
+      slotId: plan.slotId,
+      slotTitle: plan.slotTitle,
+      dayType: plan.dayType,
       deload: plan.deload,
       exercises: plan.exercises.slice(),
       date: getTodayStr(),
-      readiness: appState.telemetryDate === getTodayStr() && !simulatedTelemetry ? computeReadiness() : computeReadiness(appState.telemetry)
+      readiness: computeReadiness(appState.telemetry)
     };
   }
 
@@ -972,15 +1993,14 @@
     const plan = workoutPlan();
     const goalObj = DATA.GOALS[plan.goal];
     const existing = appState.setLogs[ex.id];
-    if (existing && existing.goal === plan.goal && existing.work && existing.work.length > 0) {
+    if (existing && existing.goal === plan.goal && existing.slotId === plan.slotId && existing.work && existing.work.length > 0) {
       return existing;
     }
 
-    const targetSets = Math.max(1, goalObj.sets - Number(plan.deload));
-    const lastPerf = getExerciseLastPerformance(ex.id);
-    const calcKg = calcWorkingWeight(ex, goalObj);
-    const kg = (!ex.seconds && plan.goal !== 'mobility' && lastPerf && lastPerf.kg > 0) ? lastPerf.kg : calcKg;
-    const reps = ex.seconds || (plan.goal === 'mobility' ? 8 : (parseInt(goalObj.reps, 10) || 8));
+    const targetSets = Math.max(1, (plan.dayType === 'rest' ? 2 : goalObj.sets) - Number(plan.deload));
+    const prog = computeExerciseProgression(ex, plan);
+    const kg = prog.kg;
+    const reps = prog.reps;
 
     let previousKg = 0;
     const ramp = kg >= 30 ? [20, kg * 0.5, kg * 0.75].flatMap((weight, index) => {
@@ -991,7 +2011,7 @@
     }) : [];
 
     const work = Array.from({ length: targetSets }, () => ({ kg, reps, rpe: 8, done: false }));
-    appState.setLogs[ex.id] = { goal: plan.goal, ramp, work };
+    appState.setLogs[ex.id] = { goal: plan.goal, slotId: plan.slotId, ramp, work };
     return appState.setLogs[ex.id];
   }
 
@@ -1003,7 +2023,7 @@
     renderWorkoutTab();
     renderNutritionTab();
     persistState();
-    showToast(appState.session ? `下次訓練將採用「${DATA.GOALS[goalKey].name}」` : `已切換目標：${DATA.GOALS[goalKey].name}`);
+    showToast(appState.session ? `下次訓練將採用「${DATA.GOALS[goalKey].name}」` : `已切換強度目標：${DATA.GOALS[goalKey].name}`);
   }
 
   function toggleWarmup(wuId) {
@@ -1021,12 +2041,111 @@
     if (appState.session) appState.session.exercises = ids.slice();
   }
 
+  function renderScheduleHeaderAndSpecialDays(dec, plan) {
+    const splitSelect = document.getElementById('split-mode-select');
+    if (splitSelect) splitSelect.value = appState.splitMode;
+
+    const stripEl = document.getElementById('schedule-day-strip');
+    if (stripEl) {
+      stripEl.innerHTML = dec.days.map((d) => {
+        const isActive = d.slotId === dec.activeDay.slotId;
+        const isAiRec = d.slotId === dec.aiRecommendedDay.slotId;
+        const tClass = d.type === 'cardio' ? 'cardio' : d.type === 'rest' ? 'rest' : 'strength';
+        const tLabel = d.type === 'cardio' ? '有氧' : d.type === 'rest' ? '休息' : '重訓';
+        return `<button type="button" class="sched-pill ${isActive ? 'active' : ''} ${isAiRec ? 'ai-recommended' : ''}" onclick="FitFlow.selectScheduleSlot('${d.slotId}')">
+          <span class="sched-pill-type ${tClass}">● ${tLabel}</span>
+          <span style="font-size:0.8rem; font-weight:700;">${escapeHtml(d.short)}</span>
+        </button>`;
+      }).join('');
+    }
+
+    const headEl = document.getElementById('ai-schedule-headline');
+    if (headEl) {
+      headEl.textContent = `${dec.isManualOverride ? '手動切換日程' : 'AI 今日排定'}：${dec.activeDay.title}`;
+    }
+    const reasonEl = document.getElementById('ai-schedule-reason');
+    if (reasonEl) reasonEl.textContent = dec.reasonText;
+
+    const overrideRow = document.getElementById('ai-schedule-override-row');
+    if (overrideRow) {
+      if (dec.deferredStrengthDay && !appState.session) {
+        overrideRow.style.display = 'flex';
+        overrideRow.innerHTML = `<button type="button" class="btn btn-sm" onclick="FitFlow.toggleForcePlannedStrength()">仍要執行原定【${escapeHtml(dec.deferredStrengthDay.short)}】（自動保護降載）</button>`;
+      } else if (appState.ignoreSleepDeferral && !appState.session) {
+        overrideRow.style.display = 'flex';
+        overrideRow.innerHTML = `<button type="button" class="btn btn-sm btn-amber" onclick="FitFlow.toggleForcePlannedStrength()">切回 AI 睡眠保護建議日程</button>`;
+      } else if (dec.isManualOverride && !appState.session) {
+        overrideRow.style.display = 'flex';
+        overrideRow.innerHTML = `<button type="button" class="btn btn-sm" onclick="FitFlow.selectScheduleSlot('${dec.aiRecommendedDay.slotId}')">切回 AI 推薦【${escapeHtml(dec.aiRecommendedDay.short)}】</button>`;
+      } else {
+        overrideRow.style.display = 'none';
+        overrideRow.innerHTML = '';
+      }
+    }
+
+    // Cardio Section toggle
+    const cardioSec = document.getElementById('cardio-day-section');
+    const restSec = document.getElementById('rest-day-section');
+    const warmupPanel = document.getElementById('warmup-panel');
+    const exHeading = document.getElementById('exercises-section-heading');
+    const finishPanel = document.getElementById('strength-finish-panel');
+
+    if (plan.dayType === 'cardio') {
+      if (cardioSec) cardioSec.style.display = 'grid';
+      if (restSec) restSec.style.display = 'none';
+      if (warmupPanel) warmupPanel.style.display = 'grid';
+      if (exHeading) exHeading.textContent = '輔助核心與活動度訓練（有氧日選練）';
+      if (finishPanel) finishPanel.style.display = 'none';
+
+      const curProto = DATA.CARDIO_PROTOCOLS[appState.cardioDraft.protocol] || DATA.CARDIO_PROTOCOLS.zone2;
+      const chipsEl = document.getElementById('cardio-protocol-chips');
+      if (chipsEl) {
+        chipsEl.innerHTML = Object.values(DATA.CARDIO_PROTOCOLS).map((cp) =>
+          `<button type="button" class="filter-chip ${cp.id === curProto.id ? 'active' : ''}" onclick="FitFlow.setCardioProtocol('${cp.id}')">${escapeHtml(cp.name)}</button>`
+        ).join('');
+      }
+      const cTitle = document.getElementById('cardio-day-title');
+      if (cTitle) cTitle.textContent = curProto.name;
+      const cKcal = document.getElementById('cardio-kcal-est-chip');
+      if (cKcal) cKcal.textContent = `預估消耗 ${estimateCardioKcal()} kcal`;
+      const cEq = document.getElementById('cardio-equip-line');
+      if (cEq) cEq.textContent = `建議器材：${curProto.equipment}`;
+      const cGuide = document.getElementById('cardio-guide-line');
+      if (cGuide) cGuide.textContent = curProto.guide;
+      const cMinIn = document.getElementById('cardio-mins-input');
+      if (cMinIn) cMinIn.value = appState.cardioDraft.minutes;
+      const cHrIn = document.getElementById('cardio-hr-input');
+      if (cHrIn) cHrIn.value = appState.cardioDraft.avgHr;
+    } else if (plan.dayType === 'rest') {
+      if (cardioSec) cardioSec.style.display = 'none';
+      if (restSec) restSec.style.display = 'grid';
+      if (warmupPanel) warmupPanel.style.display = 'none';
+      if (exHeading) exHeading.textContent = '輕度關節活動度與泡棉滾筒修復（休息日選做）';
+      if (finishPanel) finishPanel.style.display = 'none';
+
+      const targets = calcNutritionTargets();
+      const nutTip = document.getElementById('rest-day-nutrition-tip');
+      if (nutTip) {
+        nutTip.innerHTML = `• <strong>今日修復營養目標：</strong> 建議攝取蛋白質 <strong>${targets.targetProtein} g</strong>、飲水 <strong>${targets.targetWater} ml</strong>，修補受損肌纖維。`;
+      }
+    } else {
+      if (cardioSec) cardioSec.style.display = 'none';
+      if (restSec) restSec.style.display = 'none';
+      if (warmupPanel) warmupPanel.style.display = 'grid';
+      if (exHeading) exHeading.textContent = `Phase 2–3 · ${dec.activeDay.short} 主項熱身與漸進工作組`;
+      if (finishPanel) finishPanel.style.display = 'grid';
+    }
+  }
+
   function renderWorkoutTab() {
+    const dec = computeScheduleDecision();
     const plan = workoutPlan();
+    renderScheduleHeaderAndSpecialDays(dec, plan);
+
     const goalObj = DATA.GOALS[plan.goal];
     const sesDateEl = document.getElementById('session-date');
     if (sesDateEl) {
-      sesDateEl.textContent = appState.session ? `進行中訓練鎖定日期：${appState.session.date}` : '';
+      sesDateEl.textContent = appState.session ? `進行中訓練鎖定：${appState.session.date} (${appState.session.slotTitle || ''})` : '';
     }
     document.querySelectorAll('.goal-btn').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.goal === appState.goal);
@@ -1062,7 +2181,7 @@
       const ex = findExercise(id);
       if (!ex) return '';
       const logs = ensureExerciseSetLogs(ex);
-      const lastPerf = getExerciseLastPerformance(ex.id);
+      const prog = computeExerciseProgression(ex, plan);
       const memoVal = appState.exerciseMemos[ex.id] || '';
       const curFeel = appState.todayExFeel[ex.id] || '';
       const unitLabel = ex.seconds ? '秒數' : '次數';
@@ -1076,12 +2195,20 @@
         }
       });
 
-      const lastBanner = lastPerf
-        ? `<div class="well" style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 10px;">
-             <span class="data-label" style="color:var(--tertiary);">上次最佳 (${lastPerf.date.slice(5)})：${lastPerf.kg > 0 ? `${lastPerf.kg}kg × ` : ''}${lastPerf.reps}${ex.seconds ? '秒' : '次'} @RPE${lastPerf.rpe}${lastPerf.e1rm ? ` · e1RM ${lastPerf.e1rm}` : ''}</span>
-             ${!ex.seconds && lastPerf.kg > 0 ? `<button type="button" class="btn btn-sm" style="min-height:28px; padding:2px 8px;" onclick="FitFlow.applyLastWeight('${ex.id}')">帶入+2.5kg</button>` : ''}
+      const quickProgActions = prog.lastKg && prog.lastKg > 0
+        ? `<div style="display:flex; gap:4px; flex-shrink:0;">
+             <button type="button" class="btn btn-sm" style="min-height:28px; padding:2px 7px;" onclick="FitFlow.applyProgressionChoice('${ex.id}', ${prog.lastKg + 2.5}, ${prog.lastReps})">+2.5kg</button>
+             <button type="button" class="btn btn-sm" style="min-height:28px; padding:2px 7px;" onclick="FitFlow.applyProgressionChoice('${ex.id}', ${prog.lastKg}, ${prog.lastReps})">維持${prog.lastKg}</button>
            </div>`
         : '';
+
+      const progBannerHtml = `<div class="prog-banner ${prog.badgeClass}">
+        <div>
+          <div style="font-weight:700;">${escapeHtml(prog.headline)}</div>
+          <div class="data-label" style="font-size:0.7rem;">${escapeHtml(prog.detail)}</div>
+        </div>
+        ${quickProgActions}
+      </div>`;
 
       const rampHtml = logs.ramp.length > 0 ? `<div class="well" style="padding:6px 10px;">
         <div class="data-label" style="margin-bottom:4px;">漸進熱身組 (Ramp-up)</div>
@@ -1118,7 +2245,7 @@
       const weightBadge = logs.work[0] && logs.work[0].kg > 0
         ? `${logs.work[0].kg} kg`
         : ex.oneRMKey === 'bodyweight'
-          ? '自重／無外加負重'
+          ? '自重／活動度'
           : '重量自填';
 
       return `<article class="ex-card">
@@ -1130,47 +2257,54 @@
           <span class="status-chip cyan">${weightBadge}</span>
         </div>
 
-        ${lastBanner}
+        <!-- Landscape 2-Column Split Container (Stacks vertically in Portrait, Side-by-Side in Landscape!) -->
+        <div class="ex-card-split">
+          <div class="ex-card-left">
+            ${progBannerHtml}
 
-        <div class="ex-diagram-strip" onclick="FitFlow.openExerciseModal('${ex.id}')" title="點擊開啟逆向運動學動態解析">
-          <div class="pose-box">
-            ${drawExercise(ex, 0, { width: 118, height: 96 })}
-            <span class="pose-caption">起始 Setup</span>
+            <div class="ex-diagram-strip" onclick="FitFlow.openExerciseModal('${ex.id}')" title="點擊開啟逆向運動學動態解析">
+              <div class="pose-box">
+                ${drawExercise(ex, 0, { width: 118, height: 96 })}
+                <span class="pose-caption">起始 Setup</span>
+              </div>
+              <span class="data-label" style="color:var(--primary);">▶ 動態圖解</span>
+              <div class="pose-box">
+                ${drawExercise(ex, 1, { width: 118, height: 96 })}
+                <span class="pose-caption">終點 End</span>
+              </div>
+            </div>
+
+            <input type="text" class="memo-input" placeholder="器材設定/個人備忘（例：椅背第3格、握距食指壓環…）" value="${escapeHtml(memoVal)}" onchange="FitFlow.saveExerciseMemo('${ex.id}', this.value)">
           </div>
-          <span class="data-label" style="color:var(--primary);">▶ 動態圖解</span>
-          <div class="pose-box">
-            ${drawExercise(ex, 1, { width: 118, height: 96 })}
-            <span class="pose-caption">終點 End</span>
+
+          <div class="ex-card-right">
+            ${rampHtml}
+
+            <div class="set-header-row">
+              <span style="text-align:center;">組</span>
+              <span style="text-align:center;">重量 (kg)</span>
+              <span style="text-align:center;">${unitLabel}</span>
+              <span style="text-align:center;">RPE</span>
+              <span style="text-align:center;">完成</span>
+            </div>
+            <div class="set-list">${workRowsHtml}</div>
+
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+              <div class="action-row">
+                <button type="button" class="btn btn-sm" onclick="FitFlow.addSetRow('${ex.id}')">+ 加一組</button>
+                <button type="button" class="btn btn-sm" onclick="FitFlow.removeSetRow('${ex.id}')">− 減一組</button>
+              </div>
+              <div class="action-row">
+                <button type="button" class="btn btn-sm" onclick="FitFlow.openSwapExercisePicker(${exIdx})">替換</button>
+                <button type="button" class="btn btn-sm" onclick="FitFlow.removeExerciseAt(${exIdx})">移除</button>
+              </div>
+            </div>
+
+            <div>
+              <div class="data-label" style="margin-bottom:4px;">今日體感（影響下次自動增重／維持判斷）：</div>
+              <div class="filter-scroll">${feelChipsHtml}</div>
+            </div>
           </div>
-        </div>
-
-        <input type="text" class="memo-input" placeholder="器材設定/個人備忘（例：椅背第3格、握距食指壓環…）" value="${escapeHtml(memoVal)}" onchange="FitFlow.saveExerciseMemo('${ex.id}', this.value)">
-
-        ${rampHtml}
-
-        <div class="set-header-row">
-          <span style="text-align:center;">組</span>
-          <span style="text-align:center;">重量 (kg)</span>
-          <span style="text-align:center;">${unitLabel}</span>
-          <span style="text-align:center;">RPE</span>
-          <span style="text-align:center;">完成</span>
-        </div>
-        <div class="set-list">${workRowsHtml}</div>
-
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
-          <div class="action-row">
-            <button type="button" class="btn btn-sm" onclick="FitFlow.addSetRow('${ex.id}')">+ 加一組</button>
-            <button type="button" class="btn btn-sm" onclick="FitFlow.removeSetRow('${ex.id}')">− 減一組</button>
-          </div>
-          <div class="action-row">
-            <button type="button" class="btn btn-sm" onclick="FitFlow.openSwapExercisePicker(${exIdx})">替換</button>
-            <button type="button" class="btn btn-sm" onclick="FitFlow.removeExerciseAt(${exIdx})">移除</button>
-          </div>
-        </div>
-
-        <div>
-          <div class="data-label" style="margin-bottom:4px;">今日動作體感回饋（供後續調整參考）：</div>
-          <div class="filter-scroll">${feelChipsHtml}</div>
         </div>
       </article>`;
     }).join('');
@@ -1215,22 +2349,6 @@
     else appState.todayExFeel[exId] = feelId;
     renderWorkoutTab();
     persistState();
-  }
-
-  function applyLastWeight(exId) {
-    const last = getExerciseLastPerformance(exId);
-    const log = appState.setLogs[exId];
-    if (!last || !log) return;
-    lockWorkout();
-    const nextKg = last.kg > 0 ? last.kg + 2.5 : 0;
-    log.work.forEach((w) => {
-      w.kg = nextKg;
-      w.reps = last.reps;
-    });
-    updateTelemetryDisplays();
-    renderWorkoutTab();
-    persistState();
-    showToast(`已依漸進超負荷帶入 ${nextKg} kg × ${last.reps}`);
   }
 
   function toggleRampSet(exId, rIdx) {
@@ -1334,14 +2452,15 @@
     if (appState.session && !confirm('清除這次尚未儲存的訓練進度？')) return;
     clearWorkout();
     appState.customExercises = null;
+    appState.manualSlotId = null;
     updateTelemetryDisplays();
     renderWorkoutTab();
     persistState();
-    showToast('已重設為預設課表');
+    showToast('已重設為 AI 推薦課表');
   }
 
   /* ============================================================
-     8. POST-WORKOUT SAVE & FEEDBACK SHEET
+     12. POST-WORKOUT SAVE & FEEDBACK SHEET
      ============================================================ */
   function openSaveWorkoutSheet() {
     const exIds = getActiveExerciseIds();
@@ -1383,9 +2502,10 @@
     const syncFbCheck = document.getElementById('post-sync-feedback');
     if (syncFbCheck) syncFbCheck.checked = false;
 
+    const dec = computeScheduleDecision();
     const sumEl = document.getElementById('post-workout-summary-line');
     if (sumEl) {
-      sumEl.textContent = `今日完成 ${doneSets} 組 · 外加重量總量 ${Math.round(totalVol).toLocaleString()} kg · Readiness ${computeReadiness()} 分`;
+      sumEl.textContent = `${dec.activeDay.short} 完成 ${doneSets} 組 · 外加總量 ${Math.round(totalVol).toLocaleString()} kg · 睡眠 ${appState.telemetry.sleepHours}h`;
     }
 
     const prBox = document.getElementById('post-pr-box');
@@ -1473,7 +2593,7 @@
         detailedExercises.push({
           id: ex.id,
           name: ex.name,
-          unit: unit,
+          unit,
           feel: feelId,
           sets: completed
         });
@@ -1489,7 +2609,8 @@
     const noteVal = (document.getElementById('post-workout-note')?.value || '').trim();
     const syncFb = document.getElementById('post-sync-feedback')?.checked;
     const dateStr = session ? session.date : getTodayStr();
-    const goalName = DATA.GOALS[session ? session.goal : appState.goal].name;
+    const slotTitle = session?.slotTitle || computeScheduleDecision().activeDay.short;
+    const goalBaseName = DATA.GOALS[session ? session.goal : appState.goal].name;
 
     const summary = detailedExercises.map((ex) => {
       const feelObj = DATA.FEEL_TAGS.find((f) => f.id === ex.feel);
@@ -1500,16 +2621,20 @@
     const record = {
       id: Date.now(),
       date: dateStr,
-      goalName: goalName,
+      sessionType: 'strength',
+      slotId: session?.slotId || null,
+      slotTitle,
+      goalName: `${slotTitle} · ${goalBaseName}`,
       readiness: session ? session.readiness : computeReadiness(),
       hrv: appState.telemetry.hrv,
-      doneSets: doneSets,
+      sleepHours: appState.telemetry.sleepHours,
+      doneSets,
       totalVolume: Math.round(totalVol),
       volumeType: 'external',
       rating: sessionRating,
       joints: selectedJointTags.slice(),
       note: noteVal,
-      summary: summary,
+      summary,
       exercises: detailedExercises
     };
     appState.history.push(record);
@@ -1534,15 +2659,18 @@
     }
 
     clearWorkout();
+    appState.manualSlotId = null;
+    appState.customExercises = null;
     closeSaveWorkoutSheet();
     syncControlsFromState(true);
     renderAll();
     persistState();
-    showToast(`已儲存 ${dateStr} 訓練與體感回饋（共 ${doneSets} 組）`);
+    const nextDec = computeScheduleDecision();
+    showToast(`已儲存訓練！下次將自動推進至【${nextDec.aiRecommendedDay.short}】並依今日表現調整重量`);
   }
 
   /* ============================================================
-     9. WALL-CLOCK REST TIMER
+     13. WALL-CLOCK REST TIMER
      ============================================================ */
   function playChime() {
     try {
@@ -1642,7 +2770,7 @@
   });
 
   /* ============================================================
-     10. EXERCISE LIBRARY, CUSTOM EXERCISES & PICKER
+     14. EXERCISE LIBRARY, CUSTOM EXERCISES & PICKER
      ============================================================ */
   function setLibCategory(cat) {
     libCategory = cat;
@@ -1865,7 +2993,7 @@
   }
 
   /* ============================================================
-     11. INTERACTIVE IK EXERCISE MODAL & POSE ENDPOINT SWITCH
+     15. INTERACTIVE IK EXERCISE MODAL
      ============================================================ */
   function openExerciseModal(exId) {
     const ex = findExercise(exId);
@@ -1994,7 +3122,7 @@
   }
 
   /* ============================================================
-     12. 1RM, PERIODIZATION & HISTORY LOGS
+     16. 1RM, PERIODIZATION & HISTORY LOGS
      ============================================================ */
   function updateOneRM() {
     for (const key of ['squat', 'bench', 'deadlift', 'ohp']) {
@@ -2027,7 +3155,7 @@
     renderPeriodizationAndHistory();
     renderWorkoutTab();
     persistState();
-    showToast('已刪除此筆訓練紀錄');
+    showToast('已刪除此筆紀錄（排課已自動重新計算）');
   }
 
   function renderPeriodizationAndHistory() {
@@ -2042,11 +3170,12 @@
         ? '力量轉換期'
         : '巔峰與 1RM 檢驗週';
 
+    const dec = computeScheduleDecision();
     const setTxt = (id, txt) => {
       const el = document.getElementById(id);
       if (el) el.textContent = txt;
     };
-    setTxt('header-cycle-info', `第 ${p.currentWeek}/${p.totalWeeks} 週 · 檢驗：${testWeek} · 累積 ${appState.history.length} 練`);
+    setTxt('header-cycle-info', `W${p.currentWeek}/${p.totalWeeks} · 今日：${dec.activeDay.short} · 累積 ${appState.history.length} 筆`);
     setTxt('cycle-phase-badge', phaseName);
     setTxt('cycle-week-display', `W${p.currentWeek} / ${p.totalWeeks}`);
     setTxt('cycle-countdown-display', testWeek);
@@ -2056,7 +3185,7 @@
     if (bar) bar.style.width = `${pct}%`;
 
     const sbd = appState.oneRM.squat + appState.oneRM.bench + appState.oneRM.deadlift;
-    setTxt('rm-ratio-summary', `總和三大項 (SBD)：${sbd} kg · 課表依目標百分比自動四捨五入至 2.5 kg`);
+    setTxt('rm-ratio-summary', `總和三大項 (SBD)：${sbd} kg · 有前次紀錄後將依 RPE 與睡眠自動決定增重或維持`);
 
     renderHistoryTrendChart();
 
@@ -2064,8 +3193,8 @@
     if (!histList) return;
     if (!appState.history || appState.history.length === 0) {
       histList.innerHTML = `<div class="well">
-        <div style="font-weight:600; margin-bottom:4px;">尚無已儲存的訓練紀錄</div>
-        <p class="data-label" style="margin:0;">於「今日課表」勾選完成的工作組並點擊「完成訓練並記錄今日體感與回饋」，紀錄將永久保存在本機並支援匯出備份。</p>
+        <div style="font-weight:600; margin-bottom:4px;">尚無已儲存的訓練／有氧／休息紀錄</div>
+        <p class="data-label" style="margin:0;">完成今日課表、有氧日或休息日打卡後，系統將自動依據紀錄為您推進下一天的分化課表與建議重量。</p>
       </div>`;
       return;
     }
@@ -2074,19 +3203,26 @@
       const painAlert = Array.isArray(item.joints) && item.joints.some((j) => j !== '無不適')
         ? `<span class="status-chip error">注意：${escapeHtml(item.joints.join('、'))}</span>`
         : '';
-      const volLabel = item.volumeType === 'external' ? '外加重量總量' : '訓練容量';
+      const typeChip = item.sessionType === 'cardio'
+        ? `<span class="status-chip amber">有氧日</span>`
+        : item.sessionType === 'rest'
+          ? `<span class="status-chip sage">休息日</span>`
+          : `<span class="status-chip cyan">體感 ${item.rating || 5}/5</span>`;
+      const volLine = item.sessionType === 'rest'
+        ? '超量恢復與筋膜修復打卡'
+        : item.sessionType === 'cardio'
+          ? `心肺有氧紀錄 · Readiness ${item.readiness ?? '—'}`
+          : `完成 ${item.doneSets} 組 · 外加重量總量 ${(item.totalVolume || 0).toLocaleString()} kg · Readiness ${item.readiness ?? '—'}`;
+
       return `<div class="well" style="display:grid; gap:6px;">
         <div class="panel-header">
           <span style="font-weight:700;">${escapeHtml(item.date)} · ${escapeHtml(item.goalName)}</span>
-          <div class="action-row">
-            <span class="status-chip sage">體感 ${item.rating || 5}/5</span>
-            <span class="status-chip cyan">R:${item.readiness ?? '—'}</span>
-          </div>
+          <div class="action-row">${typeChip}</div>
         </div>
-        <div class="data-label">完成 ${item.doneSets} 組 · ${volLabel} ${(item.totalVolume || 0).toLocaleString()} kg</div>
+        <div class="data-label">${volLine}</div>
         <div style="font-size:0.84rem; color:var(--on-surface);">${escapeHtml(item.summary)}</div>
         ${painAlert}
-        ${item.note ? `<div style="font-size:0.8125rem; color:var(--warning);">心得：${escapeHtml(item.note)}</div>` : ''}
+        ${item.note ? `<div style="font-size:0.8125rem; color:var(--warning);">備註：${escapeHtml(item.note)}</div>` : ''}
         <div style="display:flex; justify-content:flex-end;">
           <button type="button" class="btn btn-sm" style="min-height:28px; padding:2px 8px; color:var(--on-surface-variant);" onclick="FitFlow.deleteHistoryItem(${item.id})">刪除此筆</button>
         </div>
@@ -2095,7 +3231,7 @@
   }
 
   /* ============================================================
-     13. MIFFLIN-ST JEOR NUTRITION & MULTI-DATE MEAL LOGGER
+     17. MIFFLIN-ST JEOR NUTRITION & CALCULATOR-ENHANCED MEAL LOGGER
      ============================================================ */
   function calcNutritionTargets() {
     const n = appState.nutrition;
@@ -2139,6 +3275,7 @@
     appState.oneRM.bodyweight = appState.nutrition.weight;
     syncControlsFromState(true);
     renderNutritionTab();
+    renderWorkoutTab();
     persistState();
   }
 
@@ -2158,7 +3295,7 @@
     meals[item.meal] = bucket;
     renderNutritionTab();
     persistState();
-    showToast(`${item.label} (${item.kcal}kcal / ${item.p}g 蛋白質)`);
+    showToast(`${item.label} (已累加 +${item.kcal}kcal / +${item.p}g 蛋白質)`);
   }
 
   function addWater(ml) {
@@ -2247,11 +3384,17 @@
         return `<div class="form-row">
           <div class="field-group">
             <label class="field-label" for="meal-kcal-${md.key}">${md.label} 熱量 (kcal)</label>
-            <input type="number" inputmode="numeric" id="meal-kcal-${md.key}" class="input-ctrl" min="0" max="4000" value="${cur.kcal}" oninput="FitFlow.updateMealIntake('${md.key}', 'kcal', this.value)">
+            <div class="meal-input-with-calc">
+              <input type="text" inputmode="decimal" id="meal-kcal-${md.key}" class="input-ctrl mono-num" value="${cur.kcal}" onchange="FitFlow.updateMealIntake('${md.key}', 'kcal', this.value)">
+              <button type="button" class="calc-trigger-btn" onclick="FitFlow.openCalcModal('${md.key}', 'kcal')" aria-label="開啟${md.label}熱量加減計算機">🧮</button>
+            </div>
           </div>
           <div class="field-group">
             <label class="field-label" for="meal-pro-${md.key}">${md.label} 蛋白質 (g)</label>
-            <input type="number" inputmode="numeric" id="meal-pro-${md.key}" class="input-ctrl" min="0" max="400" value="${cur.protein}" oninput="FitFlow.updateMealIntake('${md.key}', 'protein', this.value)">
+            <div class="meal-input-with-calc">
+              <input type="text" inputmode="decimal" id="meal-pro-${md.key}" class="input-ctrl mono-num" value="${cur.protein}" onchange="FitFlow.updateMealIntake('${md.key}', 'protein', this.value)">
+              <button type="button" class="calc-trigger-btn" onclick="FitFlow.openCalcModal('${md.key}', 'protein')" aria-label="開啟${md.label}蛋白質加減計算機">🧮</button>
+            </div>
           </div>
         </div>`;
       }).join('');
@@ -2261,10 +3404,18 @@
   }
 
   function updateMealIntake(mealKey, field, val) {
-    if (val === '' || !Number.isFinite(Number(val))) return;
+    const str = String(val ?? '').trim();
+    if (str === '') return;
+    const evaluated = Math.round(evaluateMathExpr(str));
     const meals = mealsForDate(true);
     if (!meals[mealKey]) meals[mealKey] = { kcal: 0, protein: 0 };
-    meals[mealKey][field] = clamp(val, 0, field === 'kcal' ? 4000 : 400);
+    const clamped = clamp(evaluated, 0, field === 'kcal' ? 4000 : 400);
+    meals[mealKey][field] = clamped;
+
+    const inputId = field === 'kcal' ? `meal-kcal-${mealKey}` : `meal-pro-${mealKey}`;
+    const el = document.getElementById(inputId);
+    if (el) el.value = clamped;
+
     updateNutritionProgressBars();
     persistState();
   }
@@ -2314,7 +3465,7 @@
   }
 
   /* ============================================================
-     14. FEEDBACK HUB, AI UPDATE PROMPT & UNIVERSAL v2 BACKUP
+     18. FEEDBACK HUB, AI UPDATE REPORT & UNIVERSAL BACKUP
      ============================================================ */
   function openFeedbackQuickModal(prefillExercise) {
     const exInput = document.getElementById('fb-modal-ex');
@@ -2461,8 +3612,9 @@
       `# FitFlow AI (iPhone 17 版) 長期使用回饋與迭代更新需求書`,
       `- 匯出日期：${getTodayStr()}`,
       `- 目前版本：${DATA.APP_VERSION}`,
-      `- 累積完成訓練：${appState.history.length} 次｜營養體重紀錄：${appState.nutritionHistory.length} 筆`,
-      `- 目前週期設定：第 ${appState.periodization.currentWeek} / ${appState.periodization.totalWeeks} 週（目前目標：${DATA.GOALS[appState.goal].name}）`,
+      `- 排課循環模式：${getSplitConfig().name}`,
+      `- 累積紀錄：${appState.history.length} 筆｜營養體重紀錄：${appState.nutritionHistory.length} 筆`,
+      `- 目前週期設定：第 ${appState.periodization.currentWeek} / ${appState.periodization.totalWeeks} 週（強度目標：${DATA.GOALS[appState.goal].name}）`,
       `- 目前 1RM 基準：深蹲 ${appState.oneRM.squat}kg / 臥推 ${appState.oneRM.bench}kg / 硬舉 ${appState.oneRM.deadlift}kg / 肩推 ${appState.oneRM.ohp}kg / 體重 ${appState.nutrition.weight}kg`,
       ``,
       `## 一、待更新功能與體驗回饋清單（共 ${openFb.length} 項）`
@@ -2499,12 +3651,12 @@
       });
     }
 
-    lines.push(``, `## 四、最近 8 次訓練摘要`);
+    lines.push(``, `## 四、最近 8 次訓練／有氧／休息摘要`);
     if (recentWorkouts.length === 0) {
-      lines.push(`- 尚無訓練紀錄`);
+      lines.push(`- 尚無紀錄`);
     } else {
       recentWorkouts.forEach((w) => {
-        lines.push(`- [${w.date}] ${w.goalName}｜${w.doneSets}組｜外加總量 ${w.totalVolume}kg｜體感 ${w.rating || 5}/5｜${w.summary}${w.note ? `（筆記：${w.note}）` : ''}`);
+        lines.push(`- [${w.date}] ${w.goalName}｜${w.doneSets}組｜外加總量 ${w.totalVolume}kg｜${w.summary}${w.note ? `（備註：${w.note}）` : ''}`);
       });
     }
 
@@ -2577,7 +3729,7 @@
       h.readiness ?? '',
       h.doneSets,
       h.totalVolume,
-      h.volumeType === 'external' ? '外加重量' : '舊版容量',
+      h.sessionType === 'cardio' ? '有氧日' : h.sessionType === 'rest' ? '休息日' : '外加重量',
       h.rating || 5,
       (h.joints || ['無不適']).join('/'),
       h.summary,
@@ -2585,10 +3737,10 @@
     ]);
 
     const content = fmt === 'csv'
-      ? [['日期', '訓練目標', '準備度', '完成組數', '總量（kg）', '總量類型', '體感評分', '關節狀態', '課表明細', '訓練筆記'], ...rows]
+      ? [['日期', '課表類型', '準備度', '完成組數', '總量（kg）', '紀錄分類', '體感評分', '關節狀態', '課表明細', '備註'], ...rows]
           .map((r) => r.map(csvCell).join(',')).join('\r\n')
       : rows.map(([date, goal, readiness, sets, vol, kind, rating, joints, summary, note]) =>
-          `[${date}] ${goal}｜準備度 ${readiness || '—'}｜${sets} 組｜${kind} ${vol} kg｜體感 ${rating}/5｜關節 ${joints}\n${summary}${note ? `\n筆記：${note}` : ''}`
+          `[${date}] ${goal}｜準備度 ${readiness || '—'}｜${sets} 組｜${kind} ${vol} kg｜體感 ${rating}/5｜關節 ${joints}\n${summary}${note ? `\n備註：${note}` : ''}`
         ).join('\n\n');
 
     const box = document.getElementById('export-preview-box');
@@ -2642,7 +3794,7 @@
           return;
         }
         const histCount = Array.isArray(rawState.history) ? rawState.history.length : 0;
-        if (!confirm(`這份備份包含 ${histCount} 筆訓練紀錄。確定以備份取代目前資料？`)) {
+        if (!confirm(`這份備份包含 ${histCount} 筆紀錄。確定以備份取代目前資料？`)) {
           return;
         }
         appState = hydrateLoadedObject(rawState);
@@ -2653,7 +3805,7 @@
         syncControlsFromState();
         renderAll();
         await persistState();
-        showToast(`成功還原備份！（含 ${appState.history.length} 筆訓練紀錄）`);
+        showToast(`成功還原備份！（含 ${appState.history.length} 筆紀錄）`);
       } catch (err) {
         showToast('解析備份 JSON 失敗，請確認檔案完整性');
       } finally {
@@ -2664,7 +3816,7 @@
   }
 
   /* ============================================================
-     15. iOS STANDALONE CHECK, SERVICE WORKER & APP INIT
+     19. iOS STANDALONE CHECK, SERVICE WORKER & APP INIT
      ============================================================ */
   function updateInstallGuideStatus() {
     const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
@@ -2691,6 +3843,7 @@
 
     setVal('input-total-weeks', appState.periodization.totalWeeks);
     setVal('input-current-week', appState.periodization.currentWeek);
+    setVal('split-mode-select', appState.splitMode);
 
     setVal('nutri-sex', appState.nutrition.sex);
     setVal('nutri-age', appState.nutrition.age);
@@ -2749,7 +3902,7 @@
         await Promise.all(keys.map((k) => caches.delete(k)));
       }
       await persistState();
-      showToast('同步完成，正在載入 v1.2 最新版本（訓練紀錄完整保留）…');
+      showToast('同步完成，正在載入 v1.3 最新版本（所有紀錄完整保留）…');
       setTimeout(() => window.location.reload(), 700);
     } catch (e) {
       window.location.reload();
@@ -2762,17 +3915,36 @@
 
     const params = new URLSearchParams(window.location.search);
     const tabParam = params.get('tab');
+    const actionParam = params.get('action');
     if (tabParam && ['workout', 'library', 'history', 'nutrition', 'telemetry'].includes(tabParam)) {
       appState.activeTab = tabParam;
     }
+
+    const autoSleepImported = ingestSleepFromUrlParams();
 
     syncControlsFromState();
     renderAll();
     registerServiceWorker();
 
-    if (params.get('action') === 'feedback') {
+    if (autoSleepImported) {
+      await persistState();
+      const dec = computeScheduleDecision();
+      showToast(`🌙 已自動載入睡眠 (${appState.telemetry.sleepHours} hr)，今日為您安排：${dec.activeDay.short}`);
+    } else if (actionParam === 'feedback') {
       openFeedbackQuickModal('');
+    } else if (actionParam === 'sleep') {
+      openSleepSyncModal();
     }
+
+    window.addEventListener('hashchange', () => {
+      if (ingestSleepFromUrlParams()) {
+        syncControlsFromState(true);
+        renderAll();
+        persistState();
+        const dec = computeScheduleDecision();
+        showToast(`🌙 已自動更新睡眠 (${appState.telemetry.sleepHours} hr) → 今日排課：${dec.activeDay.short}`);
+      }
+    });
 
     document.addEventListener('keydown', (ev) => {
       if (ev.key !== 'Escape') return;
@@ -2781,24 +3953,39 @@
       closeSaveWorkoutSheet();
       closeCustomExerciseModal();
       closeFeedbackQuickModal();
+      closeCalcModal();
+      closeSleepSyncModal();
     });
 
-    window.addEventListener('resize', () => {
-      if (appState.activeTab === 'history') renderHistoryTrendChart();
-      if (appState.activeTab === 'telemetry' && appState.telemetrySubTab === 'readiness') renderTelemetryChart();
-    });
+    const handleViewportChange = () => {
+      requestAnimationFrame(() => {
+        if (appState.activeTab === 'history') renderHistoryTrendChart();
+        if (appState.activeTab === 'telemetry' && appState.telemetrySubTab === 'readiness') renderTelemetryChart();
+      });
+    };
+    window.addEventListener('resize', handleViewportChange);
+    window.addEventListener('orientationchange', handleViewportChange);
   }
 
   window.FitFlow = {
     switchTab,
     switchTelemetrySubTab,
     toggleDesktopFrame,
+    toggleDesktopLandscape,
     toggleWakeLock,
+    changeSplitMode,
+    selectScheduleSlot,
+    toggleForcePlannedStrength,
+    applyProgressionChoice,
+    setCardioProtocol,
+    stepCardioField,
+    updateCardioField,
+    completeCardioSession,
+    completeRestDayCheckIn,
     setGoal,
     toggleWarmup,
     saveExerciseMemo,
     setExerciseFeel,
-    applyLastWeight,
     toggleRampSet,
     stepWorkSet,
     updateWorkSet,
@@ -2848,6 +4035,18 @@
     saveDailyNutritionSnapshot,
     updateMealIntake,
     applyRecommendedMeals,
+    openCalcModal,
+    closeCalcModal,
+    switchCalcTarget,
+    pressCalcKey,
+    addCalcQuickDelta,
+    applyCalcResult,
+    openSleepSyncModal,
+    closeSleepSyncModal,
+    copySleepShortcutUrl,
+    parseSleepFromClipboardOrInput,
+    testAutoSleepIngest,
+    importSleepDataFile,
     syncTelemetrySlider,
     syncTelemetryNumber,
     toggleAutoRegulate,

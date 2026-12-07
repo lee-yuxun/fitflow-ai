@@ -5,7 +5,172 @@
    ============================================================ */
 
 window.FITFLOW_DATA = {
-  APP_VERSION: '1.2.0-iPhone17',
+  APP_VERSION: '1.3.0-iPhone17',
+
+  SPLIT_MODES: {
+    ppl_cardio_7: {
+      name: '推/拉/有氧/腿/綜合/休息 7日全能循環',
+      days: [
+        {
+          slotId: 'push',
+          short: 'D1 推力',
+          title: '推力主項日（胸・前中肩・三頭）',
+          type: 'strength',
+          exercises: ['bench_press', 'incline_db_press', 'ohp', 'parallel_dips', 'tricep_pushdown']
+        },
+        {
+          slotId: 'pull',
+          short: 'D2 拉力',
+          title: '拉力主項日（背闊・後肩・二頭）',
+          type: 'strength',
+          exercises: ['pull_up', 'barbell_row', 'lat_pulldown', 'face_pull', 'hammer_curl']
+        },
+        {
+          slotId: 'cardio_1',
+          short: 'D3 有氧',
+          title: '有氧心肺與抗旋轉核心日',
+          type: 'cardio',
+          cardioProtocol: 'zone2',
+          exercises: ['pallof_press', 'ab_wheel']
+        },
+        {
+          slotId: 'legs',
+          short: 'D4 下肢',
+          title: '下肢腿臀主項日（深蹲・後鏈）',
+          type: 'strength',
+          exercises: ['back_squat', 'rdl', 'bulgarian_split_squat', 'leg_press', 'hanging_leg_raise']
+        },
+        {
+          slotId: 'full_weak',
+          short: 'D5 綜合',
+          title: '全身綜合與線條補強日',
+          type: 'strength',
+          exercises: ['front_squat', 'arnold_press', 'one_arm_db_row', 'cable_fly', 'barbell_curl']
+        },
+        {
+          slotId: 'cardio_mob',
+          short: 'D6 輕有氧',
+          title: '主動恢復有氧與筋膜鬆動日',
+          type: 'cardio',
+          cardioProtocol: 'jog180',
+          exercises: ['thoracic_rotation', 'hip_capsule_mob', 'myofascial_roll']
+        },
+        {
+          slotId: 'rest_full',
+          short: 'D7 休息日',
+          title: '完全休息與超量恢復日',
+          type: 'rest',
+          exercises: ['thoracic_rotation', 'hip_capsule_mob', 'myofascial_roll']
+        }
+      ]
+    },
+    ul_cardio_7: {
+      name: '上下肢分化＋有氧＋雙休息日循環',
+      days: [
+        {
+          slotId: 'upper_a',
+          short: 'D1 上肢A',
+          title: '上肢肌力 A（水平推拉主導）',
+          type: 'strength',
+          exercises: ['bench_press', 'barbell_row', 'incline_db_press', 'lat_pulldown', 'face_pull']
+        },
+        {
+          slotId: 'lower_a',
+          short: 'D2 下肢A',
+          title: '下肢肌力 A（深蹲與股四頭主導）',
+          type: 'strength',
+          exercises: ['back_squat', 'rdl', 'bulgarian_split_squat', 'pallof_press']
+        },
+        {
+          slotId: 'cardio_a',
+          short: 'D3 有氧',
+          title: '有氧燃脂與心肺代謝日',
+          type: 'cardio',
+          cardioProtocol: 'zone2',
+          exercises: ['ab_wheel', 'thoracic_rotation']
+        },
+        {
+          slotId: 'rest_1',
+          short: 'D4 休息日',
+          title: '週中休息與神經修復日',
+          type: 'rest',
+          exercises: ['hip_capsule_mob', 'myofascial_roll']
+        },
+        {
+          slotId: 'upper_b',
+          short: 'D5 上肢B',
+          title: '上肢肌力 B（垂直推拉與手臂）',
+          type: 'strength',
+          exercises: ['ohp', 'pull_up', 'parallel_dips', 'one_arm_db_row', 'barbell_curl', 'tricep_pushdown']
+        },
+        {
+          slotId: 'lower_b',
+          short: 'D6 下肢B',
+          title: '下肢肌力 B（硬舉與後鏈臀腿）',
+          type: 'strength',
+          exercises: ['conv_deadlift', 'leg_press', 'pistol_squat', 'hanging_leg_raise']
+        },
+        {
+          slotId: 'rest_2',
+          short: 'D7 休息日',
+          title: '週末完全休息與超量恢復日',
+          type: 'rest',
+          exercises: ['thoracic_rotation', 'hip_capsule_mob', 'myofascial_roll']
+        }
+      ]
+    },
+    goal_classic: {
+      name: '依單一訓練目標固定課表（搭配有氧/休息輪替）',
+      days: [
+        { slotId: 'goal_s1', short: 'D1 主課表', title: '目標主項訓練 A', type: 'goal_strength', exercises: [] },
+        { slotId: 'cardio_g1', short: 'D2 有氧日', title: 'Zone 2 心肺有氧與核心', type: 'cardio', cardioProtocol: 'zone2', exercises: ['pallof_press', 'myofascial_roll'] },
+        { slotId: 'goal_s2', short: 'D3 主課表', title: '目標主項訓練 B', type: 'goal_strength', exercises: [] },
+        { slotId: 'rest_g1', short: 'D4 休息日', title: '肌肉修復休息日', type: 'rest', exercises: ['thoracic_rotation', 'hip_capsule_mob'] },
+        { slotId: 'goal_s3', short: 'D5 主課表', title: '目標主項訓練 C', type: 'goal_strength', exercises: [] },
+        { slotId: 'cardio_g2', short: 'D6 有氧/HIIT', title: '間歇代謝或超慢跑有氧日', type: 'cardio', cardioProtocol: 'hiit', exercises: ['ab_wheel', 'myofascial_roll'] },
+        { slotId: 'rest_g2', short: 'D7 休息日', title: '完全休息與睡眠回充日', type: 'rest', exercises: ['thoracic_rotation', 'hip_capsule_mob', 'myofascial_roll'] }
+      ]
+    }
+  },
+
+  CARDIO_PROTOCOLS: {
+    zone2: {
+      id: 'zone2',
+      name: 'Zone 2 穩態燃脂心肺',
+      minutes: 40,
+      targetHr: 135,
+      kcalPerMin: 7.5,
+      equipment: '坡度跑步機 (坡度8–12 / 速度4.5–5.5)、室內單車或橢圓機',
+      guide: '維持「可說完整句子但略喘」的鼻呼吸強度（約最大心率 65–75%），最大化脂肪氧化與粒線體密度，且完全不干擾隔日重訓力量恢復。'
+    },
+    hiit: {
+      id: 'hiit',
+      name: 'HIIT 高強度間歇衝刺',
+      minutes: 20,
+      targetHr: 162,
+      kcalPerMin: 11.5,
+      equipment: '風扇車、划船機、戰繩或操場衝刺',
+      guide: '熱身 5 分鐘 → 執行「20 秒全力輸出 + 40 秒慢速恢復」共 10–12 趟 → 緩和 3 分鐘。提升最大攝氧量 (VO2max) 與運動後過量氧耗 (EPOC)。'
+    },
+    jog180: {
+      id: 'jog180',
+      name: '180 步頻超慢跑／恢復慢跑',
+      minutes: 35,
+      targetHr: 128,
+      kcalPerMin: 6.8,
+      equipment: '戶外平地、超慢跑墊或跑步機',
+      guide: '前腳掌先著地、膝蓋微彎保持彈性，步頻維持 180 bpm 小步輕鬆跑，促進下肢微血管血流並加速重訓後乳酸與代謝廢物清除。'
+    },
+    ruck_walk: {
+      id: 'ruck_walk',
+      name: '戶外快走／低壓高消耗步數日',
+      minutes: 50,
+      targetHr: 115,
+      kcalPerMin: 5.5,
+      equipment: '戶外快走或微負重背包健走',
+      guide: '最適合昨晚睡眠略少或關節微疲勞時執行，零皮質醇壓力下穩定拉高每日非運動活動消耗 (NEAT)。'
+    }
+  },
 
   CATEGORIES: [
     '全部',

@@ -62,9 +62,11 @@
   --dur-micro: 120ms;
   --dur-short: 220ms;
 
-  /* iPhone 17 Safe Areas (Dynamic Island 59pt top, Home Indicator 34pt bottom) */
+  /* iPhone 17 Safe Areas (Dynamic Island 59pt top / side in landscape, Home Indicator 34pt bottom) */
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
 }
 
 *, *::before, *::after {
@@ -935,6 +937,337 @@ input[type="range"] {
   background: var(--background);
   border: 1px dashed var(--outline);
   color: var(--on-surface-variant);
+}
+
+/* ============================================================
+   v1.3: 7-DAY ADAPTIVE SCHEDULE STRIP & PROGRESSION BANNERS
+   ============================================================ */
+.schedule-strip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.schedule-strip::-webkit-scrollbar { display: none; }
+
+.sched-pill {
+  flex-shrink: 0;
+  min-width: 78px;
+  padding: 6px 9px;
+  border-radius: var(--rounded);
+  border: var(--hairline);
+  background: var(--background);
+  color: var(--on-surface-variant);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+  position: relative;
+}
+.sched-pill.active {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px var(--primary);
+}
+.sched-pill.ai-recommended::after {
+  content: 'AI 今日';
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  font-size: 0.58rem;
+  font-weight: 700;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--sage-tint);
+  color: var(--tertiary);
+}
+.sched-pill-type {
+  font-family: var(--font-label);
+  font-size: 0.65rem;
+  font-weight: 700;
+}
+.sched-pill-type.strength { color: var(--primary); }
+.sched-pill-type.cardio { color: var(--warning); }
+.sched-pill-type.rest { color: var(--tertiary); }
+
+.prog-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--rounded);
+  font-size: 0.78rem;
+  border: var(--hairline);
+  background: var(--background);
+}
+.prog-banner.up {
+  background: rgba(135, 214, 155, 0.10);
+  border-color: rgba(135, 214, 155, 0.42);
+  color: var(--tertiary);
+}
+.prog-banner.hold {
+  background: rgba(99, 199, 214, 0.10);
+  border-color: rgba(99, 199, 214, 0.38);
+  color: var(--primary);
+}
+.prog-banner.deload {
+  background: rgba(232, 185, 84, 0.11);
+  border-color: rgba(232, 185, 84, 0.42);
+  color: var(--warning);
+}
+
+/* ============================================================
+   v1.3: BUILT-IN NUTRITION ARITHMETIC CALCULATOR
+   ============================================================ */
+.meal-input-with-calc {
+  display: flex;
+  gap: 4px;
+  align-items: stretch;
+}
+.meal-input-with-calc .input-ctrl {
+  flex: 1;
+  min-width: 0;
+}
+.calc-trigger-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 8px;
+  border-radius: var(--rounded);
+  border: var(--hairline-strong);
+  background: var(--surface-container-high);
+  color: var(--primary);
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.calc-trigger-btn:active {
+  background: var(--primary-container);
+}
+
+.calc-display-box {
+  background: var(--background);
+  border: 1.5px solid var(--primary);
+  border-radius: var(--rounded);
+  padding: 0.65rem 0.85rem;
+  display: grid;
+  gap: 2px;
+  text-align: right;
+}
+.calc-formula-line {
+  font-family: var(--font-label);
+  font-size: 0.85rem;
+  color: var(--on-surface-variant);
+  min-height: 1.25rem;
+  word-break: break-all;
+}
+.calc-result-line {
+  font-family: var(--font-label);
+  font-size: 1.55rem;
+  font-weight: 700;
+  color: var(--primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.calc-keypad {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.calc-key {
+  min-height: 48px;
+  border-radius: var(--rounded);
+  border: var(--hairline-strong);
+  background: var(--background);
+  color: var(--on-surface);
+  font-family: var(--font-label);
+  font-size: 1.125rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.calc-key:active {
+  transform: scale(0.96);
+  background: var(--surface-container-high);
+}
+.calc-key.op {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  border-color: rgba(99, 199, 214, 0.45);
+  font-size: 1.25rem;
+}
+.calc-key.action-clear {
+  background: var(--error-tint);
+  color: var(--error);
+  border-color: rgba(242, 116, 116, 0.4);
+  font-size: 0.95rem;
+}
+.calc-key.eq-apply {
+  grid-column: span 2;
+  background: var(--primary);
+  color: var(--on-primary);
+  border-color: transparent;
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+}
+
+/* ============================================================
+   v1.3: IPHONE 17 LANDSCAPE SPLIT-VIEW MODE
+   Triggers automatically when iPhone 17 is rotated sideways
+   OR when Desktop Landscape Simulator is toggled!
+   ============================================================ */
+.ex-card-split {
+  display: grid;
+  gap: var(--space-sm);
+}
+.ex-card-left, .ex-card-right {
+  display: grid;
+  gap: var(--space-sm);
+}
+.workout-top-grid, .landscape-two-col, .modal-landscape-split {
+  display: grid;
+  gap: var(--space-md);
+}
+
+@media (orientation: landscape) and (max-height: 540px) {
+  .app-shell {
+    max-width: 100% !important;
+    width: 100% !important;
+    padding-left: calc(74px + var(--safe-left));
+    padding-right: var(--safe-right);
+    padding-bottom: calc(0.75rem + var(--safe-bottom));
+    border-left: none;
+    border-right: none;
+  }
+
+  .app-header {
+    padding: max(0.4rem, var(--safe-top)) 0.9rem 0.4rem;
+  }
+
+  .app-title { font-size: 1.02rem; }
+
+  .tab-bar {
+    top: 0;
+    bottom: 0;
+    left: 0;
+    right: auto;
+    transform: none;
+    width: calc(74px + var(--safe-left)) !important;
+    padding: max(6px, var(--safe-top)) 4px max(6px, var(--safe-bottom)) calc(4px + var(--safe-left));
+    grid-template-columns: 1fr;
+    grid-template-rows: repeat(5, minmax(0, 1fr));
+    border-top: none;
+    border-right: var(--hairline);
+  }
+
+  .tab-btn {
+    min-height: 40px;
+    font-size: 0.625rem;
+    gap: 2px;
+  }
+
+  .workout-top-grid,
+  .landscape-two-col {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+
+  .ex-card-split {
+    grid-template-columns: minmax(220px, 0.9fr) minmax(0, 1.1fr);
+    gap: 0.85rem;
+    align-items: start;
+  }
+
+  #library-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .rest-dock {
+    left: calc(50% + 37px);
+    bottom: calc(0.5rem + var(--safe-bottom));
+    width: min(460px, calc(100% - 100px));
+  }
+
+  .modal-backdrop {
+    align-items: center;
+    padding: 0.4rem calc(0.6rem + var(--safe-right)) 0.4rem calc(0.6rem + var(--safe-left));
+  }
+
+  .modal-sheet {
+    width: min(820px, 100%);
+    max-height: 92dvh;
+    padding: 0.85rem 1rem;
+  }
+
+  .modal-landscape-split {
+    grid-template-columns: minmax(260px, 0.95fr) minmax(0, 1.05fr);
+    align-items: start;
+  }
+}
+
+/* Desktop iPhone 17 Landscape Bezel Simulator (874 x 420 pt) */
+@media (min-width: 720px) {
+  body.iphone17-frame-mode.desktop-landscape-sim .app-shell {
+    width: 874px;
+    max-width: 874px;
+    min-height: 430px;
+    padding-left: 112px;
+    padding-right: 16px;
+    padding-bottom: 1rem;
+    border-radius: 48px;
+    --safe-top: 8px;
+    --safe-bottom: 10px;
+  }
+
+  body.iphone17-frame-mode.desktop-landscape-sim .dynamic-island-sim {
+    display: none;
+  }
+
+  body.iphone17-frame-mode.desktop-landscape-sim .tab-bar {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    transform: none;
+    width: 98px;
+    margin-bottom: 0;
+    padding: 16px 8px 16px 14px;
+    border-radius: 40px 0 0 40px;
+    grid-template-columns: 1fr;
+    grid-template-rows: repeat(5, minmax(0, 1fr));
+    border-top: none;
+    border-right: var(--hairline);
+  }
+
+  body.iphone17-frame-mode.desktop-landscape-sim .workout-top-grid,
+  body.iphone17-frame-mode.desktop-landscape-sim .landscape-two-col {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+
+  body.iphone17-frame-mode.desktop-landscape-sim .ex-card-split {
+    grid-template-columns: minmax(240px, 0.92fr) minmax(0, 1.08fr);
+    gap: 0.9rem;
+    align-items: start;
+  }
+
+  body.iphone17-frame-mode.desktop-landscape-sim #library-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  body.iphone17-frame-mode.desktop-landscape-sim .modal-sheet {
+    width: min(800px, 95%);
+  }
+
+  body.iphone17-frame-mode.desktop-landscape-sim .modal-landscape-split {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
