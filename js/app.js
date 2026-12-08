@@ -532,35 +532,74 @@
     return result;
   }
 
+  let pendingShortcutReturn = false;
+
+  function markPendingShortcutReturn() {
+    pendingShortcutReturn = true;
+    try {
+      sessionStorage.setItem('fitflow_pending_shortcut', '1');
+    } catch (e) {}
+  }
+
+  function clearPendingShortcutReturn() {
+    pendingShortcutReturn = false;
+    try {
+      sessionStorage.removeItem('fitflow_pending_shortcut');
+    } catch (e) {}
+    const retBanner = document.getElementById('shortcut-return-banner');
+    if (retBanner) retBanner.style.display = 'none';
+  }
+
+  function updateShortcutReturnUI() {
+    let isPending = pendingShortcutReturn;
+    try {
+      if (sessionStorage.getItem('fitflow_pending_shortcut') === '1') isPending = true;
+    } catch (e) {}
+    if (!isPending) return;
+
+    const retBanner = document.getElementById('shortcut-return-banner');
+    if (retBanner) retBanner.style.display = 'grid';
+
+    const promptEl = document.getElementById('morning-sleep-prompt');
+    const promptLbl = document.getElementById('morning-sleep-prompt-label');
+    if (promptEl && promptLbl) {
+      promptEl.style.display = 'flex';
+      promptEl.style.background = 'rgba(48, 209, 88, 0.18)';
+      promptLbl.style.color = 'var(--primary)';
+      promptLbl.textContent = '✅ 捷徑已抓好睡眠，點右側套用';
+    }
+  }
+
   async function quickGrabPhoneSleep(fromModal) {
-    // Direct in-page clipboard grab — stays 100% inside the phone's installed App / local page!
+    // Direct in-page clipboard grab — stays 100% inside the phone's current page without any App install!
     if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
       try {
         const clipText = (await navigator.clipboard.readText()).trim();
         const parsed = parseFreeformSleepString(clipText);
         if (parsed) {
+          clearPendingShortcutReturn();
           applyImportedSleepMetrics(parsed, '手機剪貼簿直載');
           closeSleepSyncModal();
           syncControlsFromState(true);
           renderAll();
           await persistState();
           const rec = computeScheduleDecision();
-          showToast(`🌙 已直接載入睡眠 ${appState.telemetry.sleepHours}h · 今日排定：${rec.activeDay.short.replace(/^D\d+\s*/, '')}`);
+          showToast(`🌙 已載入睡眠 ${appState.telemetry.sleepHours}h · 今日排定：${rec.activeDay.short.replace(/^D\d+\s*/, '')}`);
           return true;
         }
         if (fromModal) {
-          showToast('剪貼簿尚無睡眠數據，可於下方直接輸入時數或設定「捷徑」');
+          showToast('剪貼簿尚無睡眠數據，可點「🚀 呼叫捷徑抓睡眠」或直接輸入時數');
           return false;
         }
       } catch (e) {
         if (fromModal) {
-          showToast('請於下方輸入框點一下「貼上」或直接輸入睡眠時數');
+          showToast('請在下方輸入框點一下「貼上」或直接輸入睡眠時數');
           return false;
         }
       }
     }
     // If clipboard was empty or permission needed, open the local sleep sheet right inside this page
-    openSleepSyncModal();
+    openSleepSyncModal(false);
     return false;
   }
 
@@ -570,7 +609,15 @@
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(payload);
     }
-    showToast('已複製睡眠數據！請回手機主畫面打開 FitFlow 點「⚡ 一鍵載入」');
+    showToast('已複製睡眠數據！回到您手機常用的 FitFlow 頁面點「⚡ 套用」即可');
+  }
+
+  function copyShortcutName() {
+    const name = 'FitFlow睡眠';
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(name);
+    }
+    showToast('已複製捷徑名稱「FitFlow睡眠」！請將捷徑改為此名稱');
   }
 
   async function parseSleepFromClipboardOrInput() {
@@ -593,6 +640,7 @@
       return;
     }
 
+    clearPendingShortcutReturn();
     applyImportedSleepMetrics(parsed, '手機頁面直載');
     if (inputEl) inputEl.value = '';
     closeSleepSyncModal();
@@ -706,6 +754,7 @@
     if (rescueEl) {
       rescueEl.style.display = showSafariRescue ? 'grid' : 'none';
     }
+    updateShortcutReturnUI();
     const modal = document.getElementById('sleep-sync-modal');
     if (modal) modal.classList.add('open');
   }
@@ -720,7 +769,7 @@
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(template);
     }
-    showToast('已複製「FITFLOW_SLEEP:」標籤！於捷徑接上睡眠持續時間並選「打開 App → FitFlow」即可');
+    showToast('已複製「FITFLOW_SLEEP:」！於捷徑接上持續時間並拷貝至剪貼簿即可（不需加打開 App）');
   }
 
   /* ============================================================
@@ -1750,10 +1799,17 @@
     setTxt('sleep-sync-badge-line', `昨晚睡眠 ${t.sleepHours} 小時 · 準備度 ${score}`);
 
     const morningPrompt = document.getElementById('morning-sleep-prompt');
+    const morningLbl = document.getElementById('morning-sleep-prompt-label');
     if (morningPrompt) {
       const needsTodaySleep = !simulatedTelemetry && appState.telemetryDate !== getTodayStr();
       morningPrompt.style.display = needsTodaySleep ? 'flex' : 'none';
+      if (needsTodaySleep && morningLbl && !pendingShortcutReturn) {
+        morningPrompt.style.background = 'rgba(10, 132, 255, 0.14)';
+        morningLbl.style.color = 'var(--ios-blue)';
+        morningLbl.textContent = '🌙 今日睡眠未載入';
+      }
     }
+    updateShortcutReturnUI();
 
     const toggleEl = document.getElementById('auto-reg-toggle');
     const boxEl = document.getElementById('auto-reg-box');
@@ -4044,22 +4100,24 @@
         await Promise.all(keys.map((k) => caches.delete(k)));
       }
       await persistState();
-      showToast('同步完成，正在載入 v1.4.1 最新版（所有紀錄完整保留）…');
+      showToast('同步完成，正在載入 v1.4.2 最新版（所有紀錄完整保留）…');
       setTimeout(() => window.location.reload(), 700);
     } catch (e) {
       window.location.reload();
     }
   }
 
-  async function trySilentTaggedClipboardSleepIngest() {
+  async function trySilentTaggedClipboardSleepIngest(forceEvenIfSynced) {
     // Automatically absorbs FITFLOW_SLEEP:... from clipboard on app wakeup when browser permits
-    if (appState.telemetryDate === getTodayStr()) return false;
+    if (!forceEvenIfSynced && appState.telemetryDate === getTodayStr()) return false;
     if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') return false;
     try {
       const txt = (await navigator.clipboard.readText()).trim();
       if (!/FITFLOW_SLEEP\s*[:：=]/i.test(txt)) return false;
       const parsed = parseFreeformSleepString(txt);
       if (parsed && applyImportedSleepMetrics(parsed, '捷徑自動直載')) {
+        clearPendingShortcutReturn();
+        closeSleepSyncModal();
         syncControlsFromState(true);
         renderAll();
         await persistState();
@@ -4069,6 +4127,22 @@
       }
     } catch (e) {}
     return false;
+  }
+
+  async function handleReturnFromShortcut() {
+    let isPending = pendingShortcutReturn;
+    try {
+      if (sessionStorage.getItem('fitflow_pending_shortcut') === '1') isPending = true;
+    } catch (e) {}
+    if (isPending) {
+      updateShortcutReturnUI();
+      const autoDone = await trySilentTaggedClipboardSleepIngest(true);
+      if (!autoDone) {
+        openSleepSyncModal(false);
+      }
+    } else {
+      trySilentTaggedClipboardSleepIngest(false);
+    }
   }
 
   async function initApp() {
@@ -4124,8 +4198,16 @@
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
-        trySilentTaggedClipboardSleepIngest();
+        handleReturnFromShortcut();
       }
+    });
+
+    window.addEventListener('focus', () => {
+      handleReturnFromShortcut();
+    });
+
+    window.addEventListener('pageshow', () => {
+      handleReturnFromShortcut();
     });
 
     window.addEventListener('hashchange', () => {
@@ -4236,6 +4318,8 @@
     openSleepSyncModal,
     closeSleepSyncModal,
     copySleepShortcutUrl,
+    copyShortcutName,
+    markPendingShortcutReturn,
     quickGrabPhoneSleep,
     copyCurrentSleepToBridge,
     parseSleepFromClipboardOrInput,

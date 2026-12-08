@@ -5,7 +5,7 @@
    ============================================================ */
 
 window.FITFLOW_DATA = {
-  APP_VERSION: '1.4.1-Cupertino',
+  APP_VERSION: '1.4.2-Cupertino',
 
   SPLIT_MODES: {
     ppl_cardio_7: {

@@ -64,10 +64,10 @@
 
             <!-- Morning Direct-to-Phone Sleep Sync Prompt (Auto-hides once today's sleep is synced) -->
             <div id="morning-sleep-prompt" class="well" style="display:none; align-items:center; justify-content:space-between; gap:8px; padding:0.55rem 0.8rem; background:rgba(10, 132, 255, 0.14);">
-              <span style="font-size:0.8125rem; font-weight:600; color:var(--ios-blue);">🌙 今日睡眠尚未載入</span>
-              <div class="action-row" style="gap:6px;">
-                <button type="button" class="btn btn-sm btn-primary" style="min-height:30px; padding:2px 10px;" onclick="FitFlow.quickGrabPhoneSleep()">⚡ 一鍵載入</button>
-                <button type="button" class="btn btn-sm" style="min-height:30px; padding:2px 8px;" onclick="FitFlow.openSleepSyncModal()">設定</button>
+              <span id="morning-sleep-prompt-label" style="font-size:0.8125rem; font-weight:600; color:var(--ios-blue);">🌙 今日睡眠未載入</span>
+              <div class="action-row" style="gap:5px;">
+                <a href="shortcuts://run-shortcut?name=FitFlow%E7%9D%A1%E7%9C%A0" class="btn btn-sm btn-blue" style="min-height:30px; padding:2px 9px; text-decoration:none;" onclick="FitFlow.markPendingShortcutReturn()">🚀 抓睡眠</a>
+                <button type="button" class="btn btn-sm btn-primary" style="min-height:30px; padding:2px 10px;" onclick="FitFlow.quickGrabPhoneSleep()">⚡ 套用</button>
               </div>
             </div>
 
@@ -940,58 +940,68 @@
     </div>
   </div>
 
-  <!-- ==================== MODAL 7: Apple 健康睡眠本機直載（不跳轉 GitHub 網頁） ==================== -->
+  <!-- ==================== MODAL 7: Apple 健康睡眠本機直載（免安裝 App・不跳轉 GitHub） ==================== -->
   <div id="sleep-sync-modal" class="modal-backdrop" role="dialog" aria-modal="true" onclick="if(event.target===this)FitFlow.closeSleepSyncModal()">
     <div class="modal-sheet">
       <div class="panel-header">
-        <h2 class="section-title">載入每日睡眠（手機直傳）</h2>
+        <h2 class="section-title">載入每日睡眠（免裝 App）</h2>
         <button type="button" class="btn btn-sm" onclick="FitFlow.closeSleepSyncModal()">完成</button>
       </div>
 
-      <!-- Rescue Banner if old Shortcut used Open URLs and landed in Safari instead of Home Screen App -->
-      <div id="safari-redirect-rescue" class="well" style="display:none; gap:8px; background:rgba(255, 159, 10, 0.16);">
-        <div style="font-weight:700; font-size:0.9rem; color:var(--ios-amber);">⚠️ 目前在 Safari 網頁版，而非手機桌面 App</div>
-        <div class="data-label">因為捷徑使用了「打開網址」，iOS 會強制跳到 Safari (GitHub 版)。請點下方按鈕複製本次睡眠，回手機桌面打開 <strong>FitFlow</strong> 點「⚡ 一鍵載入」，並將捷徑改為下方的「打開 App」做法即可永久修正！</div>
-        <button type="button" class="btn btn-sm btn-primary" onclick="FitFlow.copyCurrentSleepToBridge()">📋 複製本次睡眠，回手機桌面 App 貼上</button>
+      <!-- Auto-shown when returning from shortcuts://run-shortcut -->
+      <div id="shortcut-return-banner" class="well" style="display:none; gap:8px; background:rgba(48, 209, 88, 0.16);">
+        <div style="font-weight:700; font-size:0.9rem; color:var(--primary);">✅ 已從「捷徑」返回本頁！</div>
+        <button type="button" class="btn btn-primary" onclick="FitFlow.quickGrabPhoneSleep(true)">⚡ 點此立即套用剛抓到的睡眠並排課</button>
       </div>
 
-      <!-- Instant In-App Load Actions (Stays 100% inside phone's current page) -->
+      <!-- Rescue Banner if old Shortcut used Open URLs -->
+      <div id="safari-redirect-rescue" class="well" style="display:none; gap:8px; background:rgba(255, 159, 10, 0.16);">
+        <div style="font-weight:700; font-size:0.9rem; color:var(--ios-amber);">⚠️ 請刪除捷徑最後一步「打開網址 / 打開 App」</div>
+        <div class="data-label">網頁版並非 App Store 程式，請依下方說明只保留 3 個動作（不跳轉任何網址），就能直接留在您手機習慣使用的頁面上載入睡眠！</div>
+        <button type="button" class="btn btn-sm btn-primary" onclick="FitFlow.copyCurrentSleepToBridge()">📋 複製本次睡眠數據</button>
+      </div>
+
+      <!-- Instant In-Page Actions (100% stays on user's current phone page) -->
       <div class="well" style="display:grid; gap:8px;">
-        <div style="font-weight:600; font-size:0.92rem;">⚡ 直接載入至目前手機頁面</div>
+        <div style="font-weight:600; font-size:0.92rem;">⚡ 直接在目前手機頁面抓取與套用</div>
         <div class="action-row">
-          <button type="button" class="btn btn-sm btn-primary" style="flex:1;" onclick="FitFlow.quickGrabPhoneSleep(true)">📋 從剪貼簿一鍵載入</button>
-          <label class="btn btn-sm btn-blue" style="cursor:pointer;">
-            <span>📁 讀手機睡眠檔</span>
-            <input type="file" accept=".txt,.csv,.json,text/plain,text/csv,application/json" style="display:none;" onchange="FitFlow.importSleepDataFile(event)">
-          </label>
+          <a id="run-ios-shortcut-link" href="shortcuts://run-shortcut?name=FitFlow%E7%9D%A1%E7%9C%A0" class="btn btn-sm btn-blue" style="flex:1; text-decoration:none;" onclick="FitFlow.markPendingShortcutReturn()">🚀 呼叫捷徑抓睡眠</a>
+          <button type="button" class="btn btn-sm btn-primary" style="flex:1;" onclick="FitFlow.quickGrabPhoneSleep(true)">📋 從剪貼簿套用</button>
         </div>
         <div style="display:flex; gap:6px;">
           <input type="text" id="sleep-paste-input" class="input-ctrl" style="background:var(--surface-container);" placeholder="或直接輸入／貼上：7.5 或 7小時20分">
           <button type="button" class="btn btn-sm" onclick="FitFlow.parseSleepFromClipboardOrInput()">套用</button>
+          <label class="btn btn-sm" style="cursor:pointer; flex-shrink:0;" title="讀取手機睡眠檔">
+            <span>📁 讀檔</span>
+            <input type="file" accept=".txt,.csv,.json,text/plain,text/csv,application/json" style="display:none;" onchange="FitFlow.importSleepDataFile(event)">
+          </label>
         </div>
       </div>
 
-      <!-- Native iPhone Shortcut Setup: Copy to Clipboard + Open App (NEVER jumps to GitHub!) -->
+      <!-- 3-Step Shortcut Setup: NO "Open App" & NO "Open URLs"! -->
       <div class="well" style="display:grid; gap:8px;">
-        <div style="font-weight:600; font-size:0.92rem;">📱 iPhone「捷徑」直達手機 App 設定（不跳 GitHub）</div>
+        <div style="font-weight:600; font-size:0.92rem;">📱 iPhone「捷徑」設定（只需 3 步・不加打開 App）</div>
+        <div class="data-label" style="color:var(--ios-amber);">💡 網頁版不屬於安裝版 App，請把捷徑最後的「打開 App / 打開網址」刪掉，只留這 3 步並命名為「<strong>FitFlow睡眠</strong>」：</div>
         <div class="data-label" style="display:grid; gap:4px;">
           <div>1. <strong>尋找健康樣本</strong>：種類選「睡眠」、開始日期「過去 1 天」、條件「值 不是 躺床時間」</div>
-          <div>2. <strong>計算統計資料</strong>：選健康樣本的「持續時間 → 總和」（或直接取「持續時間」）</div>
-          <div>3. <strong>文字 ＋ 拷貝至剪貼簿</strong>：填入下方標籤接上總和</div>
-          <div>4. <strong>打開 App</strong>：選擇主畫面上的 <strong>FitFlow</strong>（<span style="color:var(--ios-amber);">請選「打開 App」勿選「打開網址」</span>，進入後點一下「一鍵載入」即完成！）</div>
+          <div>2. <strong>計算統計資料</strong>：選健康樣本的「持續時間 → 總和」</div>
+          <div>3. <strong>文字 ＋ 拷貝至剪貼簿</strong>：填入下方標籤接上總和（到此結束，不加第 4 步！）</div>
         </div>
         <div style="font-family:ui-monospace, monospace; font-size:0.78rem; background:#000; padding:8px 10px; border-radius:10px; word-break:break-all;" id="sleep-shortcut-url-box">FITFLOW_SLEEP:[持續時間總和]</div>
         <div class="action-row">
-          <button type="button" class="btn btn-sm btn-blue" onclick="FitFlow.copySleepShortcutUrl()">複製捷徑文字標籤</button>
+          <button type="button" class="btn btn-sm btn-blue" onclick="FitFlow.copyShortcutName()">複製名稱「FitFlow睡眠」</button>
+          <button type="button" class="btn btn-sm" onclick="FitFlow.copySleepShortcutUrl()">複製標籤「FITFLOW_SLEEP:」</button>
+        </div>
+        <div class="action-row">
           <button type="button" class="btn btn-sm" onclick="FitFlow.testAutoSleepIngest(7.8, 75, 52)">預覽睡飽 (7.8h)</button>
           <button type="button" class="btn btn-sm btn-amber" onclick="FitFlow.testAutoSleepIngest(5.3, 44, 64)">預覽睡少 (5.3h)</button>
         </div>
       </div>
 
       <details class="ios-disclosure">
-        <summary>方式二：起床鬧鐘背景存入手機「檔案」</summary>
+        <summary>進階：起床鬧鐘背景自動抓（連捷徑都不用點）</summary>
         <div class="disclosure-body">
-          <div class="data-label">若不想使用剪貼簿，可於「捷徑 → 自動化（起床鬧鐘停止時 → 立即執行）」將上述睡眠文字改接 <strong>「儲存檔案」</strong>，路徑存為 <code>我的 iPhone / FitFlow_Sleep.txt</code>（勾選覆寫現有檔案）。打開手機 FitFlow 點上方「📁 讀手機睡眠檔」即可離線載入，完全不開啟瀏覽器。</div>
+          <div class="data-label">於「捷徑 → 自動化 → 起床鬧鐘停止時（選立即執行）」直接執行這套 3 步的「<strong>FitFlow睡眠</strong>」。每天鬧鐘一關就會在背景把睡眠存進剪貼簿（也可另接「儲存檔案」存成 <code>FitFlow_Sleep.txt</code>），之後打開您手機上的 FitFlow 頁面點一下「⚡ 套用」就完成！</div>
         </div>
       </details>
     </div>
